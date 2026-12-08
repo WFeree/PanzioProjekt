@@ -1,0 +1,23 @@
+[
+  {
+    "fname" : "Ferenc",
+    "lname" : "Wágner",
+    "email" : "ferenc.wagner@gmail.com",
+    "password" : "almakörte123",
+    "isAdmin" : false
+  },
+  {
+    "fname" : "Attila",
+    "lname" : "Gál",
+    "email" : "attila.gal@gmail.com",
+    "password" : "szilvabarack456",
+    "isAdmin" : false
+  },
+  {
+    "fname" : "Péter",
+    "lname" : "Admin",
+    "email" : "admin@example.com",
+    "password" : "admin",
+    "isAdmin" : true
+  }
+]
