@@ -14,6 +14,7 @@ namespace RCS_PanzioProjekt.Models
         public required string Name { get; set; }
         public required string Email { get; set; }
         public string? Phone { get; set; }
+        public string PasswordHash { get; set; } = null!;
         public required DateTime RegisteredAt { get; set; }
 
         // Navigation property

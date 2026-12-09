@@ -11,8 +11,8 @@ using RCS_PanzioProjekt.Data;
 namespace RCS_PanzioProjekt.Migrations
 {
     [DbContext(typeof(HotelDbContext))]
-    [Migration("20261201094919_InitialDbCreate")]
-    partial class InitialDbCreate
+    [Migration("20261209091238_AddGuestPasswordHash")]
+    partial class AddGuestPasswordHash
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -77,6 +77,10 @@ namespace RCS_PanzioProjekt.Migrations
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Phone")

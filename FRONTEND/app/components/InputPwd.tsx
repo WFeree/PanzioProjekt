@@ -2,18 +2,26 @@ import { useState } from "react"
 import { InputGroup, InputGroupButton, InputGroupInput } from "./ui/input-group"
 import { EyeClosedIcon, EyeIcon } from "lucide-react"
 
-interface InputPwdProps {
-  autoComplete? : string
-  id?: string
-}
+type InputPwdProps = Omit<React.ComponentProps<"input">, "type">
 
-const InputPwd = ({autoComplete, id} : InputPwdProps ) => {
+const InputPwd = ({ name = "password", required = true, ...props }: InputPwdProps) => {
   const [seePwd, setSeePwd] = useState<boolean>(false)
+
   return (
-    <InputGroup >
-      <InputGroupInput type={seePwd ? "text" : "password"} autoComplete={autoComplete} id={id}></InputGroupInput>
-      <InputGroupButton onClick={()=>setSeePwd(!seePwd)} aria-label="Show Password" aria-pressed="mixed">
-        {seePwd ? <EyeClosedIcon/> :  <EyeIcon/>}
+    <InputGroup>
+      <InputGroupInput
+        {...props}
+        name={name}
+        required={required}
+        type={seePwd ? "text" : "password"}
+      />
+      <InputGroupButton
+        type="button"
+        onClick={() => setSeePwd((v) => !v)}
+        aria-label={seePwd ? "Jelszó elrejtése" : "Jelszó megjelenítése"}
+        aria-pressed={seePwd}
+      >
+        {seePwd ? <EyeClosedIcon /> : <EyeIcon />}
       </InputGroupButton>
     </InputGroup>
   )
