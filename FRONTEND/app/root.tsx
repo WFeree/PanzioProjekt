@@ -2,6 +2,7 @@ import {
   Links,
   Meta,
   Outlet,
+  Link,
   Scripts,
   ScrollRestoration,
   isRouteErrorResponse,
@@ -29,7 +30,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  return <Outlet />
+  return <><header className="site-nav"><Link className="brand" to="/">Panzió</Link><nav><AuthLinks /></nav></header><Outlet /></>
+}
+
+function AuthLinks() {
+  const token = typeof window !== "undefined" && (localStorage.getItem("token") || sessionStorage.getItem("token"))
+  const guestRaw = typeof window !== "undefined" && (localStorage.getItem("guest") || sessionStorage.getItem("guest"))
+  let guest: { role?: string; isAdmin?: boolean } = {}
+  try { if (guestRaw) guest = JSON.parse(guestRaw) } catch { /* ignore invalid session data */ }
+  try { const token = typeof window !== "undefined" ? (localStorage.getItem("token") || sessionStorage.getItem("token") || "") : ""; const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); guest.role = payload.role ?? payload["http://schemas.microsoft.com/ws/2008/06/identity/claims/role"] } catch { /* role may not be included in the token */ }
+  if (!token) return <><Link to="/login">Bejelentkezés</Link><Link to="/register">Regisztráció</Link></>
+  if (guest.isAdmin || guest.role?.toLowerCase() === "admin") return <><Link to="/foglalasok">Foglalások</Link><Link to="/velemenyek">Vélemények</Link><Link to="/vendegek">Vendégek</Link><Link to="/szobatipusok">Szobatípusok</Link><Link to="/szobak">Szobák</Link><Link to="/kimutatasok">Kimutatások</Link><Link to="/logout">Kilépés</Link></>
+  return <><Link to="/ujfoglalas">Új foglalás</Link><Link to="/foglalasaim">Foglalásaim</Link><Link to="/logout">Kilépés</Link></>
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
