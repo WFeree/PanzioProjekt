@@ -20,6 +20,6 @@ export default [
     route("szobatipusok/:id", "routes/resource.tsx", { id: "room-type-detail" }),
     route("szobak", "routes/resource.tsx", { id: "rooms" }),
     route("szobak/:id", "routes/resource.tsx", { id: "room-detail" }),
-    route("kimutatasok", "routes/resource.tsx", { id: "statistics" }),
+    route("kimutatasok", "routes/statistics.tsx"),
     route("logout", "routes/resource.tsx", { id: "logout" }),
 ];

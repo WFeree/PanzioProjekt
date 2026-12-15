@@ -132,7 +132,7 @@ export default function ResourcePage() {
   const { pathname } = useLocation(); const navigate = useNavigate();
   const key = pathname.split("/")[1] ?? ""; const rawId = pathname.split("/")[2]; const creating = rawId === "uj"; const id = creating ? undefined : rawId;
   const resource = resources.find(item => item.path === key);
-  const isNewBooking = key === "ujfoglalas", isNewReview = key === "ujvelemeny", isLogout = key === "logout", isStats = key === "kimutatasok";
+  const isNewBooking = key === "ujfoglalas", isNewReview = key === "ujvelemeny", isLogout = key === "logout";
   const selected = resource ?? (isNewBooking ? resources[1] : isNewReview ? resources[2] : undefined);
   const [isAdminUser, setIsAdminUser] = useState(false);
   const [currentGuestId, setCurrentGuestId] = useState<number | null>(null);
@@ -170,7 +170,6 @@ export default function ResourcePage() {
     return () => { active = false; };
   }, [selected?.endpoint, id, isNewReview]);
   useEffect(() => { if (isNewBooking) { const params = { page: 1, pageSize: 100, sortBy: "name", sortDirection: "asc" }; Promise.all([api.get("/api/room-types", { params }), api.get("/api/rooms", { params: { ...params, sortBy: "number" } })]).then(([types, availableRooms]) => { setRoomTypes(types.data.items); setRooms(availableRooms.data.items); }).catch(() => setError("A szobatípusok betöltése nem sikerült.")); } }, [isNewBooking]);
-  if (isStats) return <main className="page"><h1>Kimutatások</h1><p>A statisztikák megjelenítéséhez az API-nak statisztikai végpontot kell biztosítania.</p></main>;
   if (!selected) return <main className="page"><h1>Az oldal nem található</h1></main>;
   const formFields = isNewBooking ? guestBookingFields : isNewReview ? fields.reviews : fields[selected.endpoint];
   const editorFields = creating && selected.endpoint === "bookings" ? formFields.filter(field => field !== "status") : formFields;
