@@ -2,6 +2,7 @@
 using RCS_PanzioProjekt.Data;
 using RCS_PanzioProjekt.Models;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 using RCS_PanzioProjekt.DTOs.Booking;
 using RCS_PanzioProjekt.DTOs.Common;
 
@@ -76,6 +77,9 @@ namespace RCS_PanzioProjekt.Controllers
         [HttpPost]
         public async Task<ActionResult<BookingDisplay>> Create(BookingCreate request, CancellationToken cancellationToken)
         {
+            if (request.Status != BookingStatus.Függő)
+                return BadRequest(new ProblemDetails { Title = "Új foglalás csak függő állapotban hozható létre." });
+
             if (request.CheckOut.Date <= request.CheckIn.Date)
                 return BadRequest(new ProblemDetails { Title = "Check-out must be after check-in." });
 
@@ -113,6 +117,11 @@ namespace RCS_PanzioProjekt.Controllers
         [HttpPut("{id:int}")]
         public async Task<IActionResult> Update(int id, BookingEdit request, CancellationToken cancellationToken)
         {
+            if (User.Identity?.IsAuthenticated != true)
+                return Unauthorized(new ProblemDetails { Title = "A foglalás módosításához jelentkezzen be." });
+            if (!User.IsInRole("Admin"))
+                return Forbid();
+
             if (request.Id != 0 && request.Id != id)
                 return BadRequest(new ProblemDetails { Title = "The route id and body id must match." });
             if (request.CheckOut.Date <= request.CheckIn.Date)
@@ -126,6 +135,10 @@ namespace RCS_PanzioProjekt.Controllers
             var booking = await context.Bookings.FindAsync([id], cancellationToken);
             if (booking is null)
                 return NotFound();
+
+            var statusError = ValidateStatusChange(booking, request.Status);
+            if (statusError is not null)
+                return statusError;
 
             var nightlyRate = await context.Rooms
                 .Where(room => room.Id == request.RoomId)
@@ -144,10 +157,74 @@ namespace RCS_PanzioProjekt.Controllers
             return NoContent();
         }
 
+        [HttpPatch("{id:int}/status")]
+        public async Task<IActionResult> UpdateStatus(
+            int id,
+            BookingStatusUpdate request,
+            CancellationToken cancellationToken)
+        {
+            var booking = await context.Bookings.FindAsync([id], cancellationToken);
+            if (booking is null)
+                return NotFound();
+
+            var statusError = ValidateStatusChange(booking, request.Status);
+            if (statusError is not null)
+                return statusError;
+            if (booking.Status == request.Status)
+                return NoContent();
+
+            booking.Status = request.Status;
+            await context.SaveChangesAsync(cancellationToken);
+            return NoContent();
+        }
+
+        private IActionResult? ValidateStatusChange(Booking booking, BookingStatus nextStatus)
+        {
+            if (User.Identity?.IsAuthenticated != true)
+                return Unauthorized(new ProblemDetails { Title = "A foglalás módosításához jelentkezzen be." });
+            if (!Enum.IsDefined(typeof(BookingStatus), nextStatus))
+                return BadRequest(new ProblemDetails { Title = "Érvénytelen foglalási állapot." });
+            if (booking.Status == nextStatus)
+                return null;
+
+            if (!User.IsInRole("Admin"))
+            {
+                if (nextStatus != BookingStatus.Lemondott)
+                    return Forbid();
+
+                if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var guestId) || booking.GuestId != guestId)
+                    return Forbid();
+            }
+
+            if (!IsAllowedTransition(booking.Status, nextStatus))
+                return Conflict(new ProblemDetails
+                {
+                    Title = $"A foglalás nem módosítható {booking.Status} állapotból {nextStatus} állapotba."
+                });
+
+            if (nextStatus == BookingStatus.Lemondott && booking.CheckIn.Date <= DateTime.Today)
+                return Conflict(new ProblemDetails
+                {
+                    Title = "A foglalás az érkezés napján vagy utána már nem mondható le."
+                });
+
+            return null;
+        }
+
+        private static bool IsAllowedTransition(BookingStatus current, BookingStatus next) =>
+            (current, next) switch
+            {
+                (BookingStatus.Függő, BookingStatus.Megerősített or BookingStatus.Lemondott) => true,
+                (BookingStatus.Megerősített, BookingStatus.Bejelentkezett or BookingStatus.Lemondott) => true,
+                (BookingStatus.Bejelentkezett, BookingStatus.Kijelentkezett) => true,
+                _ => false
+            };
+
         private static System.Linq.Expressions.Expression<Func<Booking, BookingDisplay>> ToDisplay() =>
             booking => new BookingDisplay
             {
                 Id = booking.Id,
+                GuestId = booking.GuestId,
                 GuestName = booking.Guest == null ? "(no guest)" : booking.Guest.Name,
                 RoomAndFloor = $"{booking.Room.Floor}/{booking.Room.Number}",
                 CheckIn = booking.CheckIn,
