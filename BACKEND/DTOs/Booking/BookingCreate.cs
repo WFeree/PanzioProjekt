@@ -16,6 +16,7 @@ namespace RCS_PanzioProjekt.DTOs.Booking
         [Display(Name = "Távozás")]
         public required DateTime CheckOut { get; set; }
         [Display(Name = "Vendégek száma")]
+        [Range(1, int.MaxValue, ErrorMessage = "Legalább egy vendég szükséges.")]
         public required int NumberOfGuests { get; set; }
         [Display(Name = "Állapot")]
         public required BookingStatus Status { get; set; }

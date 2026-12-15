@@ -63,8 +63,14 @@ namespace RCS_PanzioProjekt.Controllers
         [HttpPost]
         public async Task<ActionResult<ReviewDisplay>> Create(ReviewCreate request, CancellationToken cancellationToken)
         {
-            if (!await context.Bookings.AnyAsync(booking => booking.Id == request.BookingId, cancellationToken))
-                return BadRequest(new ProblemDetails { Title = "The specified booking does not exist." });
+            var bookingStatus = await context.Bookings
+                .Where(booking => booking.Id == request.BookingId)
+                .Select(booking => (BookingStatus?)booking.Status)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (bookingStatus is null)
+                return NotFound(new ProblemDetails { Title = "A megadott foglalás nem található." });
+            if (bookingStatus != BookingStatus.Kijelentkezett)
+                return Conflict(new ProblemDetails { Title = "Értékelést csak lezárt, kijelentkezett foglalásról lehet írni." });
 
             var review = new Review
             {
@@ -100,12 +106,18 @@ namespace RCS_PanzioProjekt.Controllers
         {
             if (request.Id != 0 && request.Id != id)
                 return BadRequest(new ProblemDetails { Title = "The route id and body id must match." });
-            if (!await context.Bookings.AnyAsync(booking => booking.Id == request.BookingId, cancellationToken))
-                return BadRequest(new ProblemDetails { Title = "The specified booking does not exist." });
-
             var review = await context.Reviews.FindAsync([id], cancellationToken);
             if (review is null)
                 return NotFound();
+
+            var bookingStatus = await context.Bookings
+                .Where(booking => booking.Id == request.BookingId)
+                .Select(booking => (BookingStatus?)booking.Status)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (bookingStatus is null)
+                return NotFound(new ProblemDetails { Title = "A megadott foglalás nem található." });
+            if (bookingStatus != BookingStatus.Kijelentkezett)
+                return Conflict(new ProblemDetails { Title = "Értékelést csak lezárt, kijelentkezett foglaláshoz lehet rendelni." });
 
             review.BookingId = request.BookingId;
             review.Rating = request.Rating;

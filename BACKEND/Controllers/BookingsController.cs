@@ -21,6 +21,23 @@ namespace RCS_PanzioProjekt.Controllers
             if (pageQuery.GuestId is int guestId)
                 source = source.Where(booking => booking.GuestId == guestId);
 
+            if (pageQuery.Status is BookingStatus requestedStatus)
+            {
+                if (!Enum.IsDefined(typeof(BookingStatus), requestedStatus))
+                    return BadRequest(new ProblemDetails { Title = "Érvénytelen foglalási állapot szűrő." });
+
+                source = source.Where(booking => booking.Status == requestedStatus);
+            }
+
+            var fromDate = pageQuery.FromDate?.Date;
+            var toDate = pageQuery.ToDate?.Date;
+            if (fromDate is DateTime from && toDate is DateTime to && from > to)
+                return BadRequest(new ProblemDetails { Title = "Az időszak kezdete nem lehet később a végénél." });
+            if (fromDate is DateTime startDate)
+                source = source.Where(booking => booking.CheckOut.Date > startDate);
+            if (toDate is DateTime endDate)
+                source = source.Where(booking => booking.CheckIn.Date <= endDate);
+
             var search = pageQuery.Search?.Trim();
             if (!string.IsNullOrWhiteSpace(search))
             {
@@ -80,28 +97,41 @@ namespace RCS_PanzioProjekt.Controllers
             if (request.Status != BookingStatus.Függő)
                 return BadRequest(new ProblemDetails { Title = "Új foglalás csak függő állapotban hozható létre." });
 
-            if (request.CheckOut.Date <= request.CheckIn.Date)
-                return BadRequest(new ProblemDetails { Title = "Check-out must be after check-in." });
+            var checkIn = request.CheckIn.Date;
+            var checkOut = request.CheckOut.Date;
+            if (checkOut <= checkIn)
+                return BadRequest(new ProblemDetails { Title = "A távozás dátumának az érkezés után kell lennie." });
 
-            var roomType = await context.Rooms
-                .Where(room => room.Id == request.RoomId)
-                .Select(room => room.RoomType)
+            var room = await context.Rooms
+                .Where(item => item.Id == request.RoomId)
+                .Select(item => new
+                {
+                    item.IsActive,
+                    Capacity = item.RoomType.Capacity,
+                    item.RoomType.PricePerNight
+                })
                 .FirstOrDefaultAsync(cancellationToken);
-            if (roomType is null)
-                return BadRequest(new ProblemDetails { Title = "The specified room does not exist." });
+            if (room is null)
+                return BadRequest(new ProblemDetails { Title = "A megadott szoba nem található." });
+            if (!room.IsActive)
+                return Conflict(new ProblemDetails { Title = "Inaktív szobához nem rendelhető foglalás." });
+            if (request.NumberOfGuests < 1 || request.NumberOfGuests > room.Capacity)
+                return BadRequest(new ProblemDetails { Title = $"A vendégek száma 1 és {room.Capacity} között lehet ennél a szobatípusnál." });
             if (request.GuestId <= 0 || !await context.Guests.AnyAsync(guest => guest.Id == request.GuestId, cancellationToken))
                 return BadRequest(new ProblemDetails { Title = "Érvényes foglaló vendég megadása kötelező." });
+            if (await HasOverlappingBookingAsync(request.RoomId, checkIn, checkOut, null, cancellationToken))
+                return Conflict(new ProblemDetails { Title = "A szoba a megadott időszakban már foglalt." });
 
-            var nights = (request.CheckOut.Date - request.CheckIn.Date).Days;
+            var nights = (checkOut - checkIn).Days;
             var booking = new Booking
             {
                 GuestId = request.GuestId,
                 RoomId = request.RoomId,
-                CheckIn = request.CheckIn,
-                CheckOut = request.CheckOut,
+                CheckIn = checkIn,
+                CheckOut = checkOut,
                 NumberOfGuests = request.NumberOfGuests,
                 Status = request.Status,
-                TotalPrice = roomType.PricePerNight * nights,
+                TotalPrice = room.PricePerNight * nights,
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -124,33 +154,49 @@ namespace RCS_PanzioProjekt.Controllers
 
             if (request.Id != 0 && request.Id != id)
                 return BadRequest(new ProblemDetails { Title = "The route id and body id must match." });
-            if (request.CheckOut.Date <= request.CheckIn.Date)
-                return BadRequest(new ProblemDetails { Title = "Check-out must be after check-in." });
-            if (!await context.Rooms.AnyAsync(room => room.Id == request.RoomId, cancellationToken))
-                return BadRequest(new ProblemDetails { Title = "The specified room does not exist." });
-            if (request.GuestId <= 0 || !await context.Guests.AnyAsync(guest => guest.Id == request.GuestId, cancellationToken))
-                return BadRequest(new ProblemDetails { Title = "Érvényes foglaló vendég megadása kötelező." });
 
             var booking = await context.Bookings.FindAsync([id], cancellationToken);
             if (booking is null)
                 return NotFound();
 
+            var checkIn = request.CheckIn.Date;
+            var checkOut = request.CheckOut.Date;
+            if (checkOut <= checkIn)
+                return BadRequest(new ProblemDetails { Title = "A távozás dátumának az érkezés után kell lennie." });
+
+            var room = await context.Rooms
+                .Where(item => item.Id == request.RoomId)
+                .Select(item => new
+                {
+                    item.IsActive,
+                    Capacity = item.RoomType.Capacity,
+                    item.RoomType.PricePerNight
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (room is null)
+                return BadRequest(new ProblemDetails { Title = "A megadott szoba nem található." });
+            if (!room.IsActive)
+                return Conflict(new ProblemDetails { Title = "Inaktív szobához nem rendelhető foglalás." });
+            if (request.NumberOfGuests < 1 || request.NumberOfGuests > room.Capacity)
+                return BadRequest(new ProblemDetails { Title = $"A vendégek száma 1 és {room.Capacity} között lehet ennél a szobatípusnál." });
+            if (request.GuestId <= 0 || !await context.Guests.AnyAsync(guest => guest.Id == request.GuestId, cancellationToken))
+                return BadRequest(new ProblemDetails { Title = "Érvényes foglaló vendég megadása kötelező." });
+
             var statusError = ValidateStatusChange(booking, request.Status);
             if (statusError is not null)
                 return statusError;
 
-            var nightlyRate = await context.Rooms
-                .Where(room => room.Id == request.RoomId)
-                .Select(room => room.RoomType.PricePerNight)
-                .SingleAsync(cancellationToken);
+            if (request.Status != BookingStatus.Lemondott &&
+                await HasOverlappingBookingAsync(request.RoomId, checkIn, checkOut, id, cancellationToken))
+                return Conflict(new ProblemDetails { Title = "A szoba a megadott időszakban már foglalt." });
 
             booking.GuestId = request.GuestId;
             booking.RoomId = request.RoomId;
-            booking.CheckIn = request.CheckIn;
-            booking.CheckOut = request.CheckOut;
+            booking.CheckIn = checkIn;
+            booking.CheckOut = checkOut;
             booking.NumberOfGuests = request.NumberOfGuests;
             booking.Status = request.Status;
-            booking.TotalPrice = nightlyRate * (request.CheckOut.Date - request.CheckIn.Date).Days;
+            booking.TotalPrice = room.PricePerNight * (checkOut - checkIn).Days;
 
             await context.SaveChangesAsync(cancellationToken);
             return NoContent();
@@ -218,6 +264,20 @@ namespace RCS_PanzioProjekt.Controllers
                 (BookingStatus.Bejelentkezett, BookingStatus.Kijelentkezett) => true,
                 _ => false
             };
+
+        private Task<bool> HasOverlappingBookingAsync(
+            int roomId,
+            DateTime checkIn,
+            DateTime checkOut,
+            int? excludeBookingId,
+            CancellationToken cancellationToken) =>
+            context.Bookings.AnyAsync(booking =>
+                booking.RoomId == roomId &&
+                booking.Status != BookingStatus.Lemondott &&
+                (!excludeBookingId.HasValue || booking.Id != excludeBookingId.Value) &&
+                booking.CheckIn < checkOut &&
+                booking.CheckOut > checkIn,
+                cancellationToken);
 
         private static System.Linq.Expressions.Expression<Func<Booking, BookingDisplay>> ToDisplay() =>
             booking => new BookingDisplay

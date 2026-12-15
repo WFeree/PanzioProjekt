@@ -28,6 +28,7 @@ const listColumns: Record<string, string[]> = {
   rooms: ["id", "number", "floor", "roomType", "isActive"],
 };
 const pageSizes = [5, 10, 20, 50];
+const bookingStatuses = ["Függő", "Megerősített", "Bejelentkezett", "Kijelentkezett", "Lemondott"];
 
 function displayCell(value: unknown, field: string) {
   if (value === null || value === undefined || value === "") return "—";
@@ -139,6 +140,11 @@ export default function ResourcePage() {
   const [listData, setListData] = useState<PagedResult<Record<string, unknown>>>({ items: [], page: 1, pageSize: 10, totalCount: 0, totalPages: 0, sortBy: "id", sortDirection: "asc" }); const [record, setRecord] = useState<Record<string, unknown> | null>(null); const [error, setError] = useState(""); const [query, setQuery] = useState(""); const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(10); const [sortBy, setSortBy] = useState("id"); const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc"); const [listLoading, setListLoading] = useState(false); const [roomTypes, setRoomTypes] = useState<Record<string, unknown>[]>([]); const [rooms, setRooms] = useState<Record<string, unknown>[]>([]);
   const [statusMessage, setStatusMessage] = useState("");
   const [statusDraft, setStatusDraft] = useState("");
+  const [bookingStatusFilter, setBookingStatusFilter] = useState("");
+  const [bookingFromDate, setBookingFromDate] = useState("");
+  const [bookingToDate, setBookingToDate] = useState("");
+  const [reviewBooking, setReviewBooking] = useState<Record<string, unknown> | null>(null);
+  const [reviewBookingLoading, setReviewBookingLoading] = useState(false);
   const items = listData.items;
   const [reservationType, setReservationType] = useState(""); const [arrival, setArrival] = useState(""); const [departure, setDeparture] = useState("");
   const columns = selected ? listColumns[selected.endpoint] ?? [] : [];
@@ -151,14 +157,30 @@ export default function ResourcePage() {
     let active = true;
     const guestId = key === "foglalasaim" ? readGuestId() : null;
     if (key === "foglalasaim" && guestId === null) { navigate("/login"); return; }
+    if (["foglalasok", "foglalasaim"].includes(key) && bookingFromDate && bookingToDate && bookingFromDate > bookingToDate) {
+      setError("Az időszak kezdete nem lehet később a végénél.");
+      setListLoading(false);
+      return;
+    }
     setError("");
     setListLoading(true);
-    api.get(`/api/${selected.endpoint}`, { params: { page, pageSize, sortBy: effectiveSortBy, sortDirection, search: query.trim() || undefined, guestId: key === "foglalasaim" ? guestId : undefined } })
+    const isBookingList = ["foglalasok", "foglalasaim"].includes(key);
+    api.get(`/api/${selected.endpoint}`, { params: {
+      page,
+      pageSize,
+      sortBy: effectiveSortBy,
+      sortDirection,
+      search: query.trim() || undefined,
+      guestId: key === "foglalasaim" ? guestId : undefined,
+      status: isBookingList ? bookingStatusFilter || undefined : undefined,
+      fromDate: isBookingList ? bookingFromDate || undefined : undefined,
+      toDate: isBookingList ? bookingToDate || undefined : undefined,
+    } })
       .then(response => { if (!active) return; const result = response.data as PagedResult<Record<string, unknown>>; setListData(result); if (result.page !== page) setPage(result.page); })
       .catch(() => { if (active) setError("Az adatok betöltése nem sikerült. Ellenőrizze, hogy az API elérhető-e."); })
       .finally(() => { if (active) setListLoading(false); });
     return () => { active = false; };
-  }, [selected?.endpoint, key, isNewBooking, isNewReview, creating, id, isLogout, page, pageSize, effectiveSortBy, sortDirection, query, navigate]);
+  }, [selected?.endpoint, key, isNewBooking, isNewReview, creating, id, isLogout, page, pageSize, effectiveSortBy, sortDirection, query, bookingStatusFilter, bookingFromDate, bookingToDate, navigate]);
   useEffect(() => {
     if (!selected || !id || isNewReview) return;
     let active = true;
@@ -169,10 +191,23 @@ export default function ResourcePage() {
       .catch(() => { if (active) setError("A keresett elem nem található."); });
     return () => { active = false; };
   }, [selected?.endpoint, id, isNewReview]);
+  useEffect(() => {
+    if (!isNewReview || !id) return;
+    let active = true;
+    setReviewBooking(null);
+    setReviewBookingLoading(true);
+    api.get(`/api/bookings/${id}`)
+      .then(response => { if (active) setReviewBooking(response.data as Record<string, unknown>); })
+      .catch(() => { if (active) setError("A foglalás adatait nem sikerült betölteni."); })
+      .finally(() => { if (active) setReviewBookingLoading(false); });
+    return () => { active = false; };
+  }, [isNewReview, id]);
   useEffect(() => { if (isNewBooking) { const params = { page: 1, pageSize: 100, sortBy: "name", sortDirection: "asc" }; Promise.all([api.get("/api/room-types", { params }), api.get("/api/rooms", { params: { ...params, sortBy: "number" } })]).then(([types, availableRooms]) => { setRoomTypes(types.data.items); setRooms(availableRooms.data.items); }).catch(() => setError("A szobatípusok betöltése nem sikerült.")); } }, [isNewBooking]);
   if (!selected) return <main className="page"><h1>Az oldal nem található</h1></main>;
   const formFields = isNewBooking ? guestBookingFields : isNewReview ? fields.reviews : fields[selected.endpoint];
-  const editorFields = creating && selected.endpoint === "bookings" ? formFields.filter(field => field !== "status") : formFields;
+  const editorFields = creating && selected.endpoint === "bookings"
+    ? formFields.filter(field => field !== "status")
+    : isNewReview ? formFields.filter(field => field !== "bookingId") : formFields;
   const isBookingDetail = Boolean(id && record && selected.endpoint === "bookings");
   const currentBookingStatus = String(record?.status ?? "");
   const isBookingOwner = currentGuestId !== null && Number(record?.guestId) === currentGuestId;
@@ -180,9 +215,10 @@ export default function ResourcePage() {
   const cancellationDeadlineDate = cancellationDeadline(record?.checkIn);
   const allowedStatuses = isBookingDetail ? availableBookingStatuses(currentBookingStatus, record?.checkIn, isAdminUser, isBookingOwner) : [];
   const chosenType = roomTypes.find(type => String(type.id) === reservationType);
+  const reviewAllowed = reviewBooking?.status === "Kijelentkezett";
   const stayNights = arrival && departure ? Math.round((new Date(`${departure}T00:00:00`).getTime() - new Date(`${arrival}T00:00:00`).getTime()) / 86400000) : 0;
   const price = chosenType && stayNights > 0 && Number.isFinite(Number(chosenType.pricePerNight)) ? Number(chosenType.pricePerNight) * stayNights : null;
-  async function submit(event: React.FormEvent<HTMLFormElement>) { event.preventDefault(); if (!selected) return; const values = Object.fromEntries(new FormData(event.currentTarget)); const data: Record<string, unknown> = { ...values }; for (const k of Object.keys(data)) { if (["guestId","roomId","numberOfGuests","bookingId","rating","capacity","pricePerNight","number","floor","roomTypeId"].includes(k)) data[k] = Number(data[k]); if (k === "isActive") data[k] = data[k] === "on"; }
+  async function submit(event: React.FormEvent<HTMLFormElement>) { event.preventDefault(); if (!selected) return; if (isNewReview && !reviewAllowed) { setError("Értékelést csak lezárt, kijelentkezett foglalásról lehet írni."); return; } const values = Object.fromEntries(new FormData(event.currentTarget)); const data: Record<string, unknown> = { ...values }; for (const k of Object.keys(data)) { if (["guestId","roomId","numberOfGuests","bookingId","rating","capacity","pricePerNight","number","floor","roomTypeId"].includes(k)) data[k] = Number(data[k]); if (k === "isActive") data[k] = data[k] === "on"; }
     if (selected.endpoint === "bookings" && !isNewBooking) {
       const guestId = Number(values.guestId);
       if (!Number.isInteger(guestId) || guestId < 1) { setError("A foglaló vendég kiválasztása kötelező."); return; }
@@ -202,7 +238,7 @@ export default function ResourcePage() {
       if (!Number.isFinite(guestId) || !room) { setError("A foglaláshoz szükséges vendég vagy aktív szoba nem található."); return; }
       data.guestId = guestId; data.roomId = room.id; data.status = "Függő"; delete data.roomTypeId;
     }
-    try { if (isNewReview) data.bookingId = Number(id); const edit = Boolean(id && record); if (edit) data.id = Number(id); await api.request({ method: edit ? "put" : "post", url: edit ? `/api/${selected.endpoint}/${id}` : `/api/${selected.endpoint}`, data }); navigate(`/${key}`); } catch (error) { setError(getApiErrorMessage(error, "A mentés nem sikerült. Ellenőrizze a megadott adatokat.")); } }
+    try { if (isNewReview) data.bookingId = Number(id); const edit = Boolean(id && record); if (edit) data.id = Number(id); await api.request({ method: edit ? "put" : "post", url: edit ? `/api/${selected.endpoint}/${id}` : `/api/${selected.endpoint}`, data }); navigate(isNewReview ? "/foglalasaim" : `/${key}`); } catch (error) { setError(getApiErrorMessage(error, "A mentés nem sikerült. Ellenőrizze a megadott adatokat.")); } }
   async function remove() { if (!selected || !id) return; try { await api.delete(`/api/${selected.endpoint}/${id}`); navigate(`/${key}`); } catch { setError("A törlés nem sikerült. Lehet, hogy az elem használatban van."); } }
   async function updateBookingStatus(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -232,7 +268,12 @@ export default function ResourcePage() {
   </main>;
   return <main className="page"><div className="page-heading"><div><p className="eyebrow">Panzió adminisztráció</p><h1>{isNewBooking ? "Új foglalás" : isNewReview ? "Vélemény írása" : id ? `${selected.title} · ${id}` : selected.title}</h1></div></div>
     {error && <p role="alert" className="notice">{error}</p>}
-    {record && id && <section className="detail-card"><div><b>Azonosító</b><span>#{id}</span></div>{Object.entries(record).filter(([k])=>k!=="id" && k!=="guestId").map(([k,v])=><div key={k}><b>{labels[k] ?? k}</b><span>{String(v ?? "—")}</span></div>)}<div className="actions">{selected.endpoint !== "bookings" && <button type="button" onClick={remove}>Törlés</button>}{key === "foglalasaim" && <Link to={`/ujvelemeny/${id}`}>Értékelem a foglalást</Link>}</div></section>}
+    {isNewReview && <section className="status-panel review-eligibility" aria-live="polite">
+      <div><p className="eyebrow">Értékelés feltétele</p><strong>{reviewBookingLoading ? "Foglalás ellenőrzése…" : reviewAllowed ? "A foglalás lezárult" : "A foglalás még nem ért véget"}</strong></div>
+      <p>{reviewBookingLoading ? "Betöltjük a foglalás állapotát." : reviewAllowed ? "Kijelentkezés után megoszthatja a tapasztalatait." : "Véleményt csak a kijelentkezést követően lehet beküldeni."}</p>
+      {reviewBooking && <span>Foglalás #{String(reviewBooking.id)} · {String(reviewBooking.status)}</span>}
+    </section>}
+    {record && id && <section className="detail-card"><div><b>Azonosító</b><span>#{id}</span></div>{Object.entries(record).filter(([k])=>k!=="id" && k!=="guestId").map(([k,v])=><div key={k}><b>{labels[k] ?? k}</b><span>{String(v ?? "—")}</span></div>)}<div className="actions">{selected.endpoint !== "bookings" && <button type="button" onClick={remove}>Törlés</button>}{key === "foglalasaim" && record.status === "Kijelentkezett" && <Link to={`/ujvelemeny/${id}`}>Értékelem a foglalást</Link>}</div></section>}
     {isBookingDetail && record && id && <section className="status-panel">
       <div>
         <p className="eyebrow">Foglalás állapota</p>
@@ -250,14 +291,14 @@ export default function ResourcePage() {
     </section>}
     {(isNewBooking || isNewReview || creating || (id && record && !isBookingDetail)) && (
       <form className="editor" onSubmit={submit}>
-        <h2>{id ? "Adatok módosítása" : "Adatok megadása"}</h2>
+        <h2>{isNewReview ? "Értékelés megírása" : id ? "Adatok módosítása" : "Adatok megadása"}</h2>
         {editorFields.map(field => <label key={field}>{labels[field]}
           {field === "roomTypeId" && isNewBooking ? <select name={field} required defaultValue=""><option value="" disabled>Válasszon szobatípust</option>{roomTypes.map(type => <option key={String(type.id)} value={String(type.id)}>{String(type.name)} · {String(type.pricePerNight)} Ft / éj · {String(type.capacity)} fő</option>)}</select>
           : field === "status" ? <select name={field} defaultValue={String(record?.[field] ?? "Függő")}><option>Függő</option><option>Megerősített</option><option>Bejelentkezett</option><option>Kijelentkezett</option><option>Lemondott</option></select>
             : field === "isActive" ? <input type="checkbox" name={field} defaultChecked={Boolean(record?.[field])} />
-            : <input name={field} defaultValue={field === "checkIn" || field === "checkOut" ? String(record?.[field] ?? "").slice(0, 10) : String(record?.[field] ?? "")} type={field === "checkIn" || field === "checkOut" ? "date" : field === "password" ? "password" : ["pricePerNight", "rating", "number", "floor", "capacity", "roomId", "guestId", "roomTypeId", "numberOfGuests", "bookingId"].includes(field) ? "number" : "text"} required={field !== "comment" && field !== "phone" && !(field === "password" && Boolean(id))} min={field === "rating" || field === "capacity" || field === "guestId" ? 1 : undefined} max={field === "rating" ? 5 : field === "capacity" ? 10 : undefined} />}
+            : <input name={field} defaultValue={field === "checkIn" || field === "checkOut" ? String(record?.[field] ?? "").slice(0, 10) : String(record?.[field] ?? "")} type={field === "checkIn" || field === "checkOut" ? "date" : field === "password" ? "password" : ["pricePerNight", "rating", "number", "floor", "capacity", "roomId", "guestId", "roomTypeId", "numberOfGuests", "bookingId"].includes(field) ? "number" : "text"} required={field !== "comment" && field !== "phone" && !(field === "password" && Boolean(id))} min={field === "rating" || field === "capacity" || field === "guestId" ? 1 : undefined} max={field === "rating" ? 5 : field === "capacity" ? 10 : undefined} disabled={isNewReview && (!reviewAllowed || reviewBookingLoading)} />}
         </label>)}
-        <button type="submit">Mentés</button>
+        <button type="submit" disabled={isNewReview && (!reviewAllowed || reviewBookingLoading)}>Mentés</button>
       </form>
     )}
     {!isNewBooking && !isNewReview && !id && <>
@@ -276,6 +317,18 @@ export default function ResourcePage() {
         </label>
         {["szobatipusok", "szobak", "vendegek", "foglalasok"].includes(key) && <Link className="primary-link" to={`/${key}/uj`}>+ Új hozzáadása</Link>}
       </div>
+      {["foglalasok", "foglalasaim"].includes(key) && <div className="booking-filter-panel editor">
+        <div className="booking-filter-heading"><strong>Foglalások szűrése</strong><span>Az időszakkal átfedő foglalások jelennek meg.</span></div>
+        <label>Állapot
+          <select value={bookingStatusFilter} onChange={event => { setBookingStatusFilter(event.target.value); setPage(1); }}>
+            <option value="">Minden állapot</option>
+            {bookingStatuses.map(status => <option key={status} value={status}>{status}</option>)}
+          </select>
+        </label>
+        <label>Időszak kezdete<input type="date" value={bookingFromDate} onChange={event => { setBookingFromDate(event.target.value); setPage(1); }} max={bookingToDate || undefined} /></label>
+        <label>Időszak vége<input type="date" value={bookingToDate} onChange={event => { setBookingToDate(event.target.value); setPage(1); }} min={bookingFromDate || undefined} /></label>
+        {(bookingStatusFilter || bookingFromDate || bookingToDate) && <button type="button" className="clear-booking-filters" onClick={() => { setBookingStatusFilter(""); setBookingFromDate(""); setBookingToDate(""); setPage(1); }}>Szűrők törlése</button>}
+      </div>}
       <div className="table-wrap">
         <table className="data-table">
           <thead><tr>{columns.map(column => <th key={column} aria-sort={effectiveSortBy === column ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
@@ -285,7 +338,7 @@ export default function ResourcePage() {
             {listLoading ? <tr><td colSpan={columns.length} className="table-empty">Betöltés…</td></tr>
               : items.length === 0 ? <tr><td colSpan={columns.length} className="table-empty">Nincs megjeleníthető találat.</td></tr>
                 : items.map(item => <tr key={String(item.id)}>{columns.map(column => <td key={column}>
-                  {column === "id" ? <span className="table-actions"><Link to={`/${key}/${item.id}`}>#{String(item.id)}</Link>{key === "foglalasaim" && <Link className="subtle-link" to={`/ujvelemeny/${item.id}`}>Véleményt írok</Link>}</span> : displayCell(item[column], column)}
+                  {column === "id" ? <span className="table-actions"><Link to={`/${key}/${item.id}`}>#{String(item.id)}</Link>{key === "foglalasaim" && item.status === "Kijelentkezett" && <Link className="subtle-link" to={`/ujvelemeny/${item.id}`}>Véleményt írok</Link>}</span> : displayCell(item[column], column)}
                 </td>)}</tr>)}
           </tbody>
         </table>
