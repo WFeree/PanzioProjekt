@@ -6,7 +6,8 @@ namespace RCS_PanzioProjekt.DTOs.Booking
     public class BookingEdit
     {
         public int Id { get; set; }
-        public int? GuestId { get; set; }
+        [Range(1, int.MaxValue, ErrorMessage = "A foglaló vendég kötelező.")]
+        public int GuestId { get; set; }
         public required int RoomId { get; set; }
         public required DateTime CheckIn { get; set; }
         public required DateTime CheckOut { get; set; }

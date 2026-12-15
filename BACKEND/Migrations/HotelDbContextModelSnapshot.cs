@@ -178,14 +178,18 @@ namespace RCS_PanzioProjekt.Migrations
                     b.HasIndex("Name")
                         .IsUnique();
 
-                    b.ToTable("RoomTypes");
+                    b.ToTable("RoomTypes", t =>
+                        {
+                            t.HasCheckConstraint("CK_RoomTypes_Capacity", "[Capacity] >= 1 AND [Capacity] <= 10");
+                        });
                 });
 
             modelBuilder.Entity("RCS_PanzioProjekt.Models.Booking", b =>
                 {
                     b.HasOne("RCS_PanzioProjekt.Models.Guest", "Guest")
                         .WithMany("Bookings")
-                        .HasForeignKey("GuestId");
+                        .HasForeignKey("GuestId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("RCS_PanzioProjekt.Models.Room", "Room")
                         .WithMany("Bookings")

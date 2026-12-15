@@ -12,7 +12,7 @@ namespace RCS_PanzioProjekt.Models
         public int Id { get; set; }
         [MaxLength(50)]
         public required string Name { get; set; }
-        [Range(1, 50)]
+        [Range(1, 10)]
         public required int Capacity { get; set; }
         [Range(0.000000001d, Double.MaxValue)]
         public required decimal PricePerNight { get; set; }

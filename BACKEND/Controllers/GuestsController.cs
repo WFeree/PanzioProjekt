@@ -163,7 +163,7 @@ namespace RCS_PanzioProjekt.Controllers
             }
             catch (DbUpdateException)
             {
-                return Conflict(new ProblemDetails { Title = "This guest has bookings and cannot be deleted." });
+                return Conflict(new ProblemDetails { Title = "A vendég törlése nem sikerült." });
             }
 
             return NoContent();

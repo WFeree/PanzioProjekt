@@ -28,6 +28,17 @@ namespace RCS_PanzioProjekt.Data
                     "CK_Booking_Checkin_Checkout",
                     "[CheckOut] > [CheckIn]"));
 
+            modelBuilder.Entity<Models.RoomType>()
+                .ToTable(t => t.HasCheckConstraint(
+                    "CK_RoomTypes_Capacity",
+                    "[Capacity] >= 1 AND [Capacity] <= 10"));
+
+            modelBuilder.Entity<Models.Booking>()
+                .HasOne(b => b.Guest)
+                .WithMany(g => g.Bookings)
+                .HasForeignKey(b => b.GuestId)
+                .OnDelete(DeleteBehavior.SetNull);
+
             modelBuilder.Entity<Models.Room>()
                 .HasMany(r => r.Bookings)
                 .WithOne(b => b.Room)

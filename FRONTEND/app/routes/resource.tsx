@@ -184,6 +184,15 @@ export default function ResourcePage() {
   const stayNights = arrival && departure ? Math.round((new Date(`${departure}T00:00:00`).getTime() - new Date(`${arrival}T00:00:00`).getTime()) / 86400000) : 0;
   const price = chosenType && stayNights > 0 && Number.isFinite(Number(chosenType.pricePerNight)) ? Number(chosenType.pricePerNight) * stayNights : null;
   async function submit(event: React.FormEvent<HTMLFormElement>) { event.preventDefault(); if (!selected) return; const values = Object.fromEntries(new FormData(event.currentTarget)); const data: Record<string, unknown> = { ...values }; for (const k of Object.keys(data)) { if (["guestId","roomId","numberOfGuests","bookingId","rating","capacity","pricePerNight","number","floor","roomTypeId"].includes(k)) data[k] = Number(data[k]); if (k === "isActive") data[k] = data[k] === "on"; }
+    if (selected.endpoint === "bookings" && !isNewBooking) {
+      const guestId = Number(values.guestId);
+      if (!Number.isInteger(guestId) || guestId < 1) { setError("A foglaló vendég kiválasztása kötelező."); return; }
+      data.guestId = guestId;
+    }
+    if (selected.endpoint === "room-types") {
+      const capacity = Number(values.capacity);
+      if (!Number.isInteger(capacity) || capacity < 1 || capacity > 10) { setError("A férőhelynek 1 és 10 között kell lennie."); return; }
+    }
     if (!id && selected.endpoint === "bookings") data.status = "Függő";
     if (isNewBooking) {
       const savedGuest = localStorage.getItem("guest") ?? sessionStorage.getItem("guest");
@@ -247,7 +256,7 @@ export default function ResourcePage() {
           {field === "roomTypeId" && isNewBooking ? <select name={field} required defaultValue=""><option value="" disabled>Válasszon szobatípust</option>{roomTypes.map(type => <option key={String(type.id)} value={String(type.id)}>{String(type.name)} · {String(type.pricePerNight)} Ft / éj · {String(type.capacity)} fő</option>)}</select>
           : field === "status" ? <select name={field} defaultValue={String(record?.[field] ?? "Függő")}><option>Függő</option><option>Megerősített</option><option>Bejelentkezett</option><option>Kijelentkezett</option><option>Lemondott</option></select>
             : field === "isActive" ? <input type="checkbox" name={field} defaultChecked={Boolean(record?.[field])} />
-            : <input name={field} defaultValue={field === "checkIn" || field === "checkOut" ? String(record?.[field] ?? "").slice(0, 10) : String(record?.[field] ?? "")} type={field === "checkIn" || field === "checkOut" ? "date" : field === "password" ? "password" : ["pricePerNight", "rating", "number", "floor", "capacity", "roomId", "guestId", "roomTypeId", "numberOfGuests", "bookingId"].includes(field) ? "number" : "text"} required={field !== "comment" && field !== "phone" && !(field === "password" && Boolean(id))} min={field === "rating" ? 1 : undefined} max={field === "rating" ? 5 : undefined} />}
+            : <input name={field} defaultValue={field === "checkIn" || field === "checkOut" ? String(record?.[field] ?? "").slice(0, 10) : String(record?.[field] ?? "")} type={field === "checkIn" || field === "checkOut" ? "date" : field === "password" ? "password" : ["pricePerNight", "rating", "number", "floor", "capacity", "roomId", "guestId", "roomTypeId", "numberOfGuests", "bookingId"].includes(field) ? "number" : "text"} required={field !== "comment" && field !== "phone" && !(field === "password" && Boolean(id))} min={field === "rating" || field === "capacity" || field === "guestId" ? 1 : undefined} max={field === "rating" ? 5 : field === "capacity" ? 10 : undefined} />}
         </label>)}
         <button type="submit">Mentés</button>
       </form>

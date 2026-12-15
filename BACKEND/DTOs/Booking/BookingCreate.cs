@@ -7,6 +7,7 @@ namespace RCS_PanzioProjekt.DTOs.Booking
     public class BookingCreate
     {
         [Display(Name = "Vendég")]
+        [Range(1, int.MaxValue, ErrorMessage = "A foglaló vendég kötelező.")]
         public int GuestId { get; set; }
         [Display(Name = "Szoba")]
         public int RoomId { get; set; }

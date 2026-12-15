@@ -89,8 +89,8 @@ namespace RCS_PanzioProjekt.Controllers
                 .FirstOrDefaultAsync(cancellationToken);
             if (roomType is null)
                 return BadRequest(new ProblemDetails { Title = "The specified room does not exist." });
-            if (!await context.Guests.AnyAsync(guest => guest.Id == request.GuestId, cancellationToken))
-                return BadRequest(new ProblemDetails { Title = "The specified guest does not exist." });
+            if (request.GuestId <= 0 || !await context.Guests.AnyAsync(guest => guest.Id == request.GuestId, cancellationToken))
+                return BadRequest(new ProblemDetails { Title = "Érvényes foglaló vendég megadása kötelező." });
 
             var nights = (request.CheckOut.Date - request.CheckIn.Date).Days;
             var booking = new Booking
@@ -128,9 +128,8 @@ namespace RCS_PanzioProjekt.Controllers
                 return BadRequest(new ProblemDetails { Title = "Check-out must be after check-in." });
             if (!await context.Rooms.AnyAsync(room => room.Id == request.RoomId, cancellationToken))
                 return BadRequest(new ProblemDetails { Title = "The specified room does not exist." });
-            if (request.GuestId is not null
-                && !await context.Guests.AnyAsync(guest => guest.Id == request.GuestId, cancellationToken))
-                return BadRequest(new ProblemDetails { Title = "The specified guest does not exist." });
+            if (request.GuestId <= 0 || !await context.Guests.AnyAsync(guest => guest.Id == request.GuestId, cancellationToken))
+                return BadRequest(new ProblemDetails { Title = "Érvényes foglaló vendég megadása kötelező." });
 
             var booking = await context.Bookings.FindAsync([id], cancellationToken);
             if (booking is null)

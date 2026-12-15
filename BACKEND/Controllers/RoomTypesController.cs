@@ -83,6 +83,9 @@ namespace RCS_PanzioProjekt.Controllers
         [HttpPost]
         public async Task<ActionResult<RoomTypeDisplay>> Create(RoomTypeCreate request, CancellationToken cancellationToken)
         {
+            if (request.Capacity is < 1 or > 10)
+                return BadRequest(new ProblemDetails { Title = "A férőhelynek 1 és 10 között kell lennie." });
+
             var roomType = new RoomType
             {
                 Name = request.Name,
@@ -118,6 +121,8 @@ namespace RCS_PanzioProjekt.Controllers
         {
             if (request.Id != 0 && request.Id != id)
                 return BadRequest(new ProblemDetails { Title = "The route id and body id must match." });
+            if (request.Capacity is < 1 or > 10)
+                return BadRequest(new ProblemDetails { Title = "A férőhelynek 1 és 10 között kell lennie." });
 
             var roomType = await context.RoomTypes.FindAsync([id], cancellationToken);
             if (roomType is null)
