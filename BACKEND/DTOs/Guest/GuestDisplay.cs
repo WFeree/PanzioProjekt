@@ -12,6 +12,7 @@ namespace RCS_PanzioProjekt.DTOs.Guest
         public required string Email { get; set; }
         [Display(Name = "Telefon")]
         public string? Phone { get; set; }
+        public bool IsAdmin { get; set; }
         [Display(Name = "Regisztráció ideje")]
         public required DateTime RegisteredAt { get; set; }
 

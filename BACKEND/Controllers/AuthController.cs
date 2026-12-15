@@ -1,6 +1,8 @@
 ﻿using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using System.Data;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -32,7 +34,7 @@ namespace RCS_PanzioProjekt.Controllers
                 Name = dto.Name.Trim(),
                 Email = email,
                 Phone = string.IsNullOrWhiteSpace(dto.Phone) ? null : dto.Phone.Trim(),
-                RegisteredAt = DateTime.UtcNow
+                RegisteredAt = DateTime.UtcNow,
             };
             guest.PasswordHash = hasher.HashPassword(guest, dto.Password);
 
@@ -40,6 +42,37 @@ namespace RCS_PanzioProjekt.Controllers
             await db.SaveChangesAsync();
 
             return StatusCode(StatusCodes.Status201Created, ToDisplay(guest, 0));
+        }
+
+        [AllowAnonymous]
+        [HttpPost("admin")]
+        public async Task<ActionResult<GuestDisplay>> CreateAdmin(AdminCreate dto)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+
+            var adminExists = await db.Guests.AnyAsync(g => g.IsAdmin);
+            if (adminExists && !User.IsInRole("Admin"))
+                return Forbid();
+
+            var email = dto.Email.Trim().ToLowerInvariant();
+            if (await db.Guests.AnyAsync(g => g.Email == email))
+                return Conflict(new ProblemDetails { Title = "Email already registered" });
+
+            var admin = new GuestEntity
+            {
+                Name = dto.Name.Trim(),
+                Email = email,
+                Phone = string.IsNullOrWhiteSpace(dto.Phone) ? null : dto.Phone.Trim(),
+                IsAdmin = true,
+                RegisteredAt = DateTime.UtcNow
+            };
+            admin.PasswordHash = hasher.HashPassword(admin, dto.Password);
+
+            db.Guests.Add(admin);
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            return StatusCode(StatusCodes.Status201Created, ToDisplay(admin, 0));
         }
 
         [HttpPost("login")]
@@ -71,7 +104,8 @@ namespace RCS_PanzioProjekt.Controllers
             Email = g.Email,
             Phone = g.Phone,
             RegisteredAt = g.RegisteredAt,
-            BookingCount = bookingCount
+            BookingCount = bookingCount,
+            IsAdmin = g.IsAdmin
         };
 
         private string CreateToken(GuestEntity guest)
@@ -81,7 +115,8 @@ namespace RCS_PanzioProjekt.Controllers
             {
                 new Claim(ClaimTypes.NameIdentifier, guest.Id.ToString()),
                 new Claim(ClaimTypes.Email, guest.Email),
-                new Claim(ClaimTypes.Name, guest.Name)
+                new Claim(ClaimTypes.Name, guest.Name),
+                new Claim(ClaimTypes.Role, guest.IsAdmin ? "Admin" : "Guest")
             };
 
             var token = new JwtSecurityToken(

@@ -15,6 +15,7 @@ export interface GuestDisplay {
   name: string;
   email: string;
   phone?: string | null;
+  isAdmin: boolean;
   registeredAt: string;      // ISO date-time string
   bookingCount: number;
 }

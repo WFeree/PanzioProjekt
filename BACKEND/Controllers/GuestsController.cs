@@ -21,6 +21,7 @@ namespace RCS_PanzioProjekt.Controllers
                     Name = guest.Name,
                     Email = guest.Email,
                     Phone = guest.Phone,
+                    IsAdmin = guest.IsAdmin,
                     RegisteredAt = guest.RegisteredAt,
                     BookingCount = guest.Bookings.Count
                 })
@@ -40,6 +41,7 @@ namespace RCS_PanzioProjekt.Controllers
                     Name = guest.Name,
                     Email = guest.Email,
                     Phone = guest.Phone,
+                    IsAdmin = guest.IsAdmin,
                     RegisteredAt = guest.RegisteredAt,
                     BookingCount = guest.Bookings.Count
                 })
@@ -75,6 +77,7 @@ namespace RCS_PanzioProjekt.Controllers
                 Name = guest.Name,
                 Email = guest.Email,
                 Phone = guest.Phone,
+                IsAdmin = guest.IsAdmin,
                 RegisteredAt = guest.RegisteredAt,
                 BookingCount = 0
             };

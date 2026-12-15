@@ -4,6 +4,7 @@ export default [
     index("routes/home.tsx"),
     route("login", "routes/login.tsx"),
     route("register", "routes/register.tsx"),
+    route("createadmin", "routes/createadmin.tsx"),
     route("admin", "routes/admin.tsx"),
     route("ujfoglalas", "routes/resource.tsx", { id: "new-booking" }),
     route("foglalasaim", "routes/resource.tsx", { id: "my-bookings" }),

@@ -14,6 +14,7 @@ const Login = () => {
   const navigate = useNavigate()
   const location = useLocation()
   const justRegistered = location.state?.registered === true
+  const registeredAccountType = location.state?.accountType
 
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -36,6 +37,8 @@ const Login = () => {
       const storage = remember ? localStorage : sessionStorage
       localStorage.removeItem("token")
       sessionStorage.removeItem("token")
+      localStorage.removeItem("guest")
+      sessionStorage.removeItem("guest")
       storage.setItem("token", data.token)
       storage.setItem("guest", JSON.stringify(data.guest))
 
@@ -58,13 +61,15 @@ const Login = () => {
     <div className="flex justify-center items-center min-h-screen">
       <Card className="w-[90%] max-w-125 md:max-w-125">
         <CardHeader className="flex flex-col items-center">
-          <CardTitle className="font-bold text-xl">Lépjen be és tekintse meg foglalásait</CardTitle>
+          <CardTitle className="font-bold text-xl">Bejelentkezés a fiókba</CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             {justRegistered && (
               <p role="status" className="text-sm text-green-600 text-center">
-                Sikeres regisztráció! Most már bejelentkezhet.
+                {registeredAccountType === "admin"
+                  ? "Sikeres admin regisztráció! Most már adminisztrátorként bejelentkezhet."
+                  : "Sikeres regisztráció! Most már bejelentkezhet."}
               </p>
             )}
 
@@ -103,6 +108,10 @@ const Login = () => {
               <span className="mx-auto text-muted-foreground whitespace-nowrap text-sm">
                 Nincs még fiókja?{" "}
                 <Link to="/register" className="text-blue-500 hover:underline">Regisztráljon itt!</Link>
+              </span>
+              <span className="mx-auto text-muted-foreground text-center text-sm">
+                Üzemeltetői fiók létrehozása: {" "}
+                <Link to="/createadmin" className="text-blue-500 hover:underline">Admin regisztráció</Link>
               </span>
             </div>
           </form>
