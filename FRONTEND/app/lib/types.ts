@@ -9,6 +9,16 @@ export interface LoginResponse {
   guest: GuestDisplay;
 }
 
+export interface PagedResult<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+  sortBy: string;
+  sortDirection: "asc" | "desc";
+}
+
 // ---------- Guest ----------
 export interface GuestDisplay {
   id: number;

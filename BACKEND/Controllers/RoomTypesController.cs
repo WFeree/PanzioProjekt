@@ -3,6 +3,7 @@ using RCS_PanzioProjekt.Data;
 using RCS_PanzioProjekt.Models;
 using Microsoft.EntityFrameworkCore;
 using RCS_PanzioProjekt.DTOs.RoomType;
+using RCS_PanzioProjekt.DTOs.Common;
 
 namespace RCS_PanzioProjekt.Controllers
 {
@@ -12,10 +13,41 @@ namespace RCS_PanzioProjekt.Controllers
     public class RoomTypesController(HotelDbContext context) : ControllerBase
     {
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<RoomTypeDisplay>>> GetAll(CancellationToken cancellationToken)
+        public async Task<ActionResult<PagedResult<RoomTypeDisplay>>> GetAll(
+            [FromQuery] PageQuery pageQuery,
+            CancellationToken cancellationToken)
         {
-            var items = await context.RoomTypes
-                .OrderBy(item => item.Id)
+            var source = context.RoomTypes.AsNoTracking().AsQueryable();
+            var search = pageQuery.Search?.Trim();
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.ToLower();
+                var hasCount = int.TryParse(search, out var count);
+                var hasPrice = decimal.TryParse(search, out var price);
+                source = source.Where(item =>
+                    item.Name.ToLower().Contains(term) ||
+                    (item.Description != null && item.Description.ToLower().Contains(term)) ||
+                    (hasCount && (item.Id == count || item.Capacity == count || item.Rooms.Count == count)) ||
+                    (hasPrice && item.PricePerNight == price));
+            }
+
+            var sortBy = pageQuery.SortBy.ToLowerInvariant();
+            var descending = pageQuery.IsDescending;
+            if (!new[] { "id", "name", "capacity", "pricepernight", "description", "roomcount" }.Contains(sortBy))
+                return BadRequest(new ProblemDetails { Title = "Unsupported sort field." });
+
+            IOrderedQueryable<RoomType> ordered = sortBy switch
+            {
+                "name" => QueryableSort.OrderBy(source, item => item.Name, descending),
+                "capacity" => QueryableSort.OrderBy(source, item => item.Capacity, descending),
+                "pricepernight" => QueryableSort.OrderBy(source, item => item.PricePerNight, descending),
+                "description" => QueryableSort.OrderBy(source, item => item.Description, descending),
+                "roomcount" => QueryableSort.OrderBy(source, item => item.Rooms.Count, descending),
+                _ => QueryableSort.OrderBy(source, item => item.Id, descending)
+            };
+            ordered = QueryableSort.ThenBy(ordered, item => item.Id, false);
+
+            var items = await PagedResults.FromQueryAsync(ordered
                 .Select(item => new RoomTypeDisplay
                 {
                     Id = item.Id,
@@ -24,8 +56,7 @@ namespace RCS_PanzioProjekt.Controllers
                     PricePerNight = item.PricePerNight,
                     Description = item.Description,
                     RoomCount = item.Rooms.Count
-                })
-                .ToListAsync(cancellationToken);
+                }), pageQuery, cancellationToken);
 
             return Ok(items);
         }

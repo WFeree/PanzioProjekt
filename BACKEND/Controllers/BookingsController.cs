@@ -3,6 +3,7 @@ using RCS_PanzioProjekt.Data;
 using RCS_PanzioProjekt.Models;
 using Microsoft.EntityFrameworkCore;
 using RCS_PanzioProjekt.DTOs.Booking;
+using RCS_PanzioProjekt.DTOs.Common;
 
 namespace RCS_PanzioProjekt.Controllers
 {
@@ -11,14 +12,54 @@ namespace RCS_PanzioProjekt.Controllers
     public class BookingsController(HotelDbContext context) : ControllerBase
     {
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<BookingDisplay>>> GetAll(CancellationToken cancellationToken)
+        public async Task<ActionResult<PagedResult<BookingDisplay>>> GetAll(
+            [FromQuery] BookingListQuery pageQuery,
+            CancellationToken cancellationToken)
         {
-            var items = await context.Bookings
-                .OrderByDescending(booking => booking.CheckIn)
-                .Select(ToDisplay())
-                .ToListAsync(cancellationToken);
+            var source = context.Bookings.AsNoTracking().AsQueryable();
+            if (pageQuery.GuestId is int guestId)
+                source = source.Where(booking => booking.GuestId == guestId);
 
-            return Ok(items);
+            var search = pageQuery.Search?.Trim();
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.ToLower();
+                var hasNumber = int.TryParse(search, out var number);
+                var hasStatus = Enum.TryParse<BookingStatus>(search, true, out var status);
+                var hasPrice = decimal.TryParse(search, out var price);
+                var hasDate = DateTime.TryParse(search, out var date);
+                source = source.Where(booking =>
+                    (booking.Guest != null && booking.Guest.Name.ToLower().Contains(term)) ||
+                    (booking.Guest != null && booking.Guest.Email.ToLower().Contains(term)) ||
+                    (hasNumber && (booking.Id == number || booking.Room.Number == number || booking.NumberOfGuests == number)) ||
+                    (hasStatus && booking.Status == status) ||
+                    (hasPrice && booking.TotalPrice == price) ||
+                    (hasDate && (booking.CheckIn.Date == date.Date || booking.CheckOut.Date == date.Date)));
+            }
+
+            var sortBy = pageQuery.SortBy.ToLowerInvariant();
+            var descending = pageQuery.IsDescending;
+            if (!new[] { "id", "guestname", "roomandfloor", "checkin", "checkout", "numberofguests", "status", "totalprice", "createdat" }.Contains(sortBy))
+                return BadRequest(new ProblemDetails { Title = "Unsupported sort field." });
+
+            IOrderedQueryable<Booking> ordered = sortBy switch
+            {
+                "guestname" => QueryableSort.OrderBy(source, booking => booking.Guest == null ? "" : booking.Guest.Name, descending),
+                "roomandfloor" => QueryableSort.OrderBy(source, booking => booking.Room.Floor, descending),
+                "checkin" => QueryableSort.OrderBy(source, booking => booking.CheckIn, descending),
+                "checkout" => QueryableSort.OrderBy(source, booking => booking.CheckOut, descending),
+                "numberofguests" => QueryableSort.OrderBy(source, booking => booking.NumberOfGuests, descending),
+                "status" => QueryableSort.OrderBy(source, booking => booking.Status, descending),
+                "totalprice" => QueryableSort.OrderBy(source, booking => booking.TotalPrice, descending),
+                "createdat" => QueryableSort.OrderBy(source, booking => booking.CreatedAt, descending),
+                _ => QueryableSort.OrderBy(source, booking => booking.Id, descending)
+            };
+            if (sortBy == "roomandfloor")
+                ordered = QueryableSort.ThenBy(ordered, booking => booking.Room.Number, descending);
+            ordered = QueryableSort.ThenBy(ordered, booking => booking.Id, false);
+
+            var page = await PagedResults.FromQueryAsync(ordered.Select(ToDisplay()), pageQuery, cancellationToken);
+            return Ok(page);
         }
 
         [HttpGet("{id:int}")]

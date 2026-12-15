@@ -3,6 +3,7 @@ using RCS_PanzioProjekt.Data;
 using RCS_PanzioProjekt.Models;
 using Microsoft.EntityFrameworkCore;
 using RCS_PanzioProjekt.DTOs.Review;
+using RCS_PanzioProjekt.DTOs.Common;
 
 namespace RCS_PanzioProjekt.Controllers
 {
@@ -11,14 +12,42 @@ namespace RCS_PanzioProjekt.Controllers
     public class ReviewsController(HotelDbContext context) : ControllerBase
     {
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<ReviewDisplay>>> GetAll(CancellationToken cancellationToken)
+        public async Task<ActionResult<PagedResult<ReviewDisplay>>> GetAll(
+            [FromQuery] PageQuery pageQuery,
+            CancellationToken cancellationToken)
         {
-            var items = await context.Reviews
-                .OrderByDescending(review => review.CreatedAt)
-                .Select(ToDisplay())
-                .ToListAsync(cancellationToken);
+            var source = context.Reviews.AsNoTracking().AsQueryable();
+            var search = pageQuery.Search?.Trim();
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.ToLower();
+                var hasBookingId = int.TryParse(search, out var bookingId);
+                var hasRating = float.TryParse(search, out var rating);
+                var hasDate = DateTime.TryParse(search, out var date);
+                source = source.Where(review =>
+                    (review.Comment != null && review.Comment.ToLower().Contains(term)) ||
+                    (hasBookingId && (review.Id == bookingId || review.BookingId == bookingId)) ||
+                    (hasRating && review.Rating == rating) ||
+                    (hasDate && review.CreatedAt.Date == date.Date));
+            }
 
-            return Ok(items);
+            var sortBy = pageQuery.SortBy.ToLowerInvariant();
+            var descending = pageQuery.IsDescending;
+            if (!new[] { "id", "bookingid", "rating", "comment", "createdat" }.Contains(sortBy))
+                return BadRequest(new ProblemDetails { Title = "Unsupported sort field." });
+
+            IOrderedQueryable<Review> ordered = sortBy switch
+            {
+                "bookingid" => QueryableSort.OrderBy(source, review => review.BookingId, descending),
+                "rating" => QueryableSort.OrderBy(source, review => review.Rating, descending),
+                "comment" => QueryableSort.OrderBy(source, review => review.Comment, descending),
+                "createdat" => QueryableSort.OrderBy(source, review => review.CreatedAt, descending),
+                _ => QueryableSort.OrderBy(source, review => review.Id, descending)
+            };
+            ordered = QueryableSort.ThenBy(ordered, review => review.Id, false);
+
+            var page = await PagedResults.FromQueryAsync(ordered.Select(ToDisplay()), pageQuery, cancellationToken);
+            return Ok(page);
         }
 
         [HttpGet("{id:int}")]

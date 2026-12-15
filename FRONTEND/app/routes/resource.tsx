@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api } from "~/lib/api";
+import type { PagedResult } from "~/lib/types";
 
 const resources = [
   { path: "foglalasok", endpoint: "bookings", title: "Foglalások" },
@@ -18,7 +19,35 @@ const fields: Record<string, string[]> = {
   rooms: ["number", "floor", "roomTypeId", "isActive"],
 };
 const guestBookingFields = ["roomTypeId", "checkIn", "checkOut", "numberOfGuests"];
-const labels: Record<string, string> = { guestId: "Vendég azonosító", roomId: "Szoba azonosító", checkIn: "Érkezés", checkOut: "Távozás", numberOfGuests: "Vendégek száma", status: "Állapot", bookingId: "Foglalás azonosító", rating: "Értékelés (1–5)", comment: "Vélemény", name: "Név", email: "Email", phone: "Telefon", password: "Jelszó", capacity: "Férőhely", pricePerNight: "Éjszakánkénti ár", description: "Leírás", number: "Szobaszám", floor: "Emelet", roomTypeId: "Szobatípus", isActive: "Aktív" };
+const labels: Record<string, string> = { id: "Azonosító", guestId: "Vendég azonosító", roomId: "Szoba azonosító", guestName: "Vendég", roomAndFloor: "Szoba / emelet", checkIn: "Érkezés", checkOut: "Távozás", numberOfGuests: "Vendégek száma", status: "Állapot", totalPrice: "Teljes ár", createdAt: "Rögzítve", bookingId: "Foglalás azonosító", rating: "Értékelés", comment: "Vélemény", name: "Név", email: "Email", phone: "Telefon", isAdmin: "Admin", registeredAt: "Regisztráció", bookingCount: "Foglalások", capacity: "Férőhely", pricePerNight: "Éjszakánkénti ár", description: "Leírás", roomCount: "Szobák", number: "Szobaszám", floor: "Emelet", roomTypeId: "Szobatípus", roomType: "Szobatípus", isActive: "Aktív" };
+const listColumns: Record<string, string[]> = {
+  bookings: ["id", "guestName", "roomAndFloor", "checkIn", "checkOut", "numberOfGuests", "status", "totalPrice", "createdAt"],
+  reviews: ["id", "bookingId", "rating", "comment", "createdAt"],
+  guests: ["id", "name", "email", "phone", "isAdmin", "registeredAt", "bookingCount"],
+  "room-types": ["id", "name", "capacity", "pricePerNight", "description", "roomCount"],
+  rooms: ["id", "number", "floor", "roomType", "isActive"],
+};
+const pageSizes = [5, 10, 20, 50];
+
+function displayCell(value: unknown, field: string) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "Igen" : "Nem";
+  if (field === "totalPrice" || field === "pricePerNight") return `${Number(value).toLocaleString("hu-HU")} Ft`;
+  if (field === "checkIn" || field === "checkOut") return new Date(String(value)).toLocaleDateString("hu-HU");
+  if (field === "createdAt" || field === "registeredAt") return new Date(String(value)).toLocaleString("hu-HU");
+  return String(value);
+}
+
+function readGuestId() {
+  const raw = localStorage.getItem("guest") ?? sessionStorage.getItem("guest");
+  if (!raw) return null;
+  try {
+    const id = Number((JSON.parse(raw) as { id?: number }).id);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function ResourcePage() {
   const { pathname } = useLocation(); const navigate = useNavigate();
@@ -26,11 +55,27 @@ export default function ResourcePage() {
   const resource = resources.find(item => item.path === key);
   const isNewBooking = key === "ujfoglalas", isNewReview = key === "ujvelemeny", isLogout = key === "logout", isStats = key === "kimutatasok";
   const selected = resource ?? (isNewBooking ? resources[1] : isNewReview ? resources[2] : undefined);
-  const [items, setItems] = useState<Record<string, unknown>[]>([]); const [record, setRecord] = useState<Record<string, unknown> | null>(null); const [error, setError] = useState(""); const [query, setQuery] = useState(""); const [roomTypes, setRoomTypes] = useState<Record<string, unknown>[]>([]); const [rooms, setRooms] = useState<Record<string, unknown>[]>([]);
+  const [listData, setListData] = useState<PagedResult<Record<string, unknown>>>({ items: [], page: 1, pageSize: 10, totalCount: 0, totalPages: 0, sortBy: "id", sortDirection: "asc" }); const [record, setRecord] = useState<Record<string, unknown> | null>(null); const [error, setError] = useState(""); const [query, setQuery] = useState(""); const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(10); const [sortBy, setSortBy] = useState("id"); const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc"); const [listLoading, setListLoading] = useState(false); const [roomTypes, setRoomTypes] = useState<Record<string, unknown>[]>([]); const [rooms, setRooms] = useState<Record<string, unknown>[]>([]);
+  const items = listData.items;
   const [reservationType, setReservationType] = useState(""); const [arrival, setArrival] = useState(""); const [departure, setDeparture] = useState("");
-  useEffect(() => { if (isLogout) { localStorage.removeItem("token"); localStorage.removeItem("guest"); sessionStorage.removeItem("token"); sessionStorage.removeItem("guest"); navigate("/login"); return; } if (selected) api.get(`/api/${selected.endpoint}`).then(r => setItems(r.data)).catch(() => setError("Az adatok betöltése nem sikerült. Ellenőrizze, hogy az API elérhető-e.")); }, [selected?.endpoint, isLogout]);
+  const columns = selected ? listColumns[selected.endpoint] ?? [] : [];
+  const effectiveSortBy = columns.includes(sortBy) ? sortBy : "id";
+  useEffect(() => { if (isLogout) { localStorage.removeItem("token"); localStorage.removeItem("guest"); sessionStorage.removeItem("token"); sessionStorage.removeItem("guest"); navigate("/login"); } }, [isLogout, navigate]);
+  useEffect(() => {
+    if (!selected || isNewBooking || isNewReview || creating || id || isLogout) return;
+    let active = true;
+    const guestId = key === "foglalasaim" ? readGuestId() : null;
+    if (key === "foglalasaim" && guestId === null) { navigate("/login"); return; }
+    setError("");
+    setListLoading(true);
+    api.get(`/api/${selected.endpoint}`, { params: { page, pageSize, sortBy: effectiveSortBy, sortDirection, search: query.trim() || undefined, guestId: key === "foglalasaim" ? guestId : undefined } })
+      .then(response => { if (!active) return; const result = response.data as PagedResult<Record<string, unknown>>; setListData(result); if (result.page !== page) setPage(result.page); })
+      .catch(() => { if (active) setError("Az adatok betöltése nem sikerült. Ellenőrizze, hogy az API elérhető-e."); })
+      .finally(() => { if (active) setListLoading(false); });
+    return () => { active = false; };
+  }, [selected?.endpoint, key, isNewBooking, isNewReview, creating, id, isLogout, page, pageSize, effectiveSortBy, sortDirection, query, navigate]);
   useEffect(() => { if (selected && id && !isNewReview) api.get(`/api/${selected.endpoint}/${id}`).then(r => setRecord(r.data)).catch(() => setError("A keresett elem nem található.")); }, [selected?.endpoint, id]);
-  useEffect(() => { if (isNewBooking) { Promise.all([api.get("/api/room-types"), api.get("/api/rooms")]).then(([types, availableRooms]) => { setRoomTypes(types.data); setRooms(availableRooms.data); }).catch(() => setError("A szobatípusok betöltése nem sikerült.")); } }, [isNewBooking]);
+  useEffect(() => { if (isNewBooking) { const params = { page: 1, pageSize: 100, sortBy: "name", sortDirection: "asc" }; Promise.all([api.get("/api/room-types", { params }), api.get("/api/rooms", { params: { ...params, sortBy: "number" } })]).then(([types, availableRooms]) => { setRoomTypes(types.data.items); setRooms(availableRooms.data.items); }).catch(() => setError("A szobatípusok betöltése nem sikerült.")); } }, [isNewBooking]);
   if (isStats) return <main className="page"><h1>Kimutatások</h1><p>A statisztikák megjelenítéséhez az API-nak statisztikai végpontot kell biztosítania.</p></main>;
   if (!selected) return <main className="page"><h1>Az oldal nem található</h1></main>;
   const formFields = isNewBooking ? guestBookingFields : isNewReview ? fields.reviews : fields[selected.endpoint];
@@ -49,6 +94,8 @@ export default function ResourcePage() {
     }
     try { if (isNewReview) data.bookingId = Number(id); const edit = Boolean(id && record); if (edit) data.id = Number(id); await api.request({ method: edit ? "put" : "post", url: edit ? `/api/${selected.endpoint}/${id}` : `/api/${selected.endpoint}`, data }); navigate(`/${key}`); } catch { setError("A mentés nem sikerült. Ellenőrizze a megadott adatokat."); } }
   async function remove() { if (!selected || !id) return; try { await api.delete(`/api/${selected.endpoint}/${id}`); navigate(`/${key}`); } catch { setError("A törlés nem sikerült. Lehet, hogy az elem használatban van."); } }
+  function chooseSort(field: string) { if (effectiveSortBy === field) setSortDirection(current => current === "asc" ? "desc" : "asc"); else { setSortBy(field); setSortDirection("asc"); } setPage(1); }
+  const totalPages = Math.max(listData.totalPages, 1);
   if (isNewBooking) return <main className="reservation-page">
     <div className="reservation-intro"><span className="eyebrow">Pihenés, ahogy megálmodta</span><h1>Új foglalás</h1><p>Válassza ki a szobatípust és az időpontot. A foglalás végösszege azonnal frissül.</p></div>
     <div className="reservation-layout"><form className="reservation-form" onSubmit={submit}>
@@ -73,6 +120,48 @@ export default function ResourcePage() {
         <button type="submit">Mentés</button>
       </form>
     )}
-    {!isNewBooking && !isNewReview && !id && <><div className="toolbar"><input aria-label="Keresés" placeholder="Keresés a listában…" value={query} onChange={e=>setQuery(e.target.value)} />{["szobatipusok","szobak","vendegek","foglalasok"].includes(key) && <Link className="primary-link" to={`/${key}/uj`}>+ Új hozzáadása</Link>}</div><div className="record-list">{items.filter(item=>JSON.stringify(item).toLowerCase().includes(query.toLowerCase())).map(item => <article key={String(item.id)}><Link to={`/${key}/${item.id}`}><strong>#{String(item.id)}</strong> {Object.entries(item).filter(([k])=>k!=="id").slice(0,4).map(([k,v])=><span key={k}>{labels[k] ?? k}: {String(v ?? "—")}</span>)}</Link>{key === "foglalasaim" && <Link className="subtle-link" to={`/ujvelemeny/${item.id}`}>Véleményt írok</Link>}</article>)}</div></>}
+    {!isNewBooking && !isNewReview && !id && <>
+      <div className="toolbar list-toolbar">
+        <input aria-label="Keresés a listában" placeholder="Keresés…" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />
+        <label>Rendezés mező
+          <select value={effectiveSortBy} onChange={event => { setSortBy(event.target.value); setPage(1); }}>
+            {columns.map(column => <option key={column} value={column}>{labels[column] ?? column}</option>)}
+          </select>
+        </label>
+        <label>Rendezés iránya
+          <select value={sortDirection} onChange={event => { setSortDirection(event.target.value as "asc" | "desc"); setPage(1); }}>
+            <option value="asc">Növekvő</option>
+            <option value="desc">Csökkenő</option>
+          </select>
+        </label>
+        {["szobatipusok", "szobak", "vendegek", "foglalasok"].includes(key) && <Link className="primary-link" to={`/${key}/uj`}>+ Új hozzáadása</Link>}
+      </div>
+      <div className="table-wrap">
+        <table className="data-table">
+          <thead><tr>{columns.map(column => <th key={column} aria-sort={effectiveSortBy === column ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
+            <button type="button" className="sort-button" onClick={() => chooseSort(column)}>{labels[column] ?? column}{effectiveSortBy === column ? (sortDirection === "asc" ? " ▲" : " ▼") : ""}</button>
+          </th>)}</tr></thead>
+          <tbody>
+            {listLoading ? <tr><td colSpan={columns.length} className="table-empty">Betöltés…</td></tr>
+              : items.length === 0 ? <tr><td colSpan={columns.length} className="table-empty">Nincs megjeleníthető találat.</td></tr>
+                : items.map(item => <tr key={String(item.id)}>{columns.map(column => <td key={column}>
+                  {column === "id" ? <span className="table-actions"><Link to={`/${key}/${item.id}`}>#{String(item.id)}</Link>{key === "foglalasaim" && <Link className="subtle-link" to={`/ujvelemeny/${item.id}`}>Véleményt írok</Link>}</span> : displayCell(item[column], column)}
+                </td>)}</tr>)}
+          </tbody>
+        </table>
+      </div>
+      <div className="pagination-bar">
+        <span>{listData.totalCount} találat · {listData.page} / {totalPages}. oldal</span>
+        <label>Elemek oldalanként
+          <select value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setPage(1); }}>
+            {pageSizes.map(size => <option key={size} value={size}>{size}</option>)}
+          </select>
+        </label>
+        <div className="pagination-actions">
+          <button type="button" disabled={listData.page <= 1 || listLoading} onClick={() => setPage(current => Math.max(1, current - 1))}>Előző</button>
+          <button type="button" disabled={listData.page >= listData.totalPages || listLoading} onClick={() => setPage(current => current + 1)}>Következő</button>
+        </div>
+      </div>
+    </>}
   </main>;
 }

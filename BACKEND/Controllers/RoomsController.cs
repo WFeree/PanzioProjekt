@@ -3,6 +3,7 @@ using RCS_PanzioProjekt.Data;
 using RCS_PanzioProjekt.Models;
 using Microsoft.EntityFrameworkCore;
 using RCS_PanzioProjekt.DTOs.Room;
+using RCS_PanzioProjekt.DTOs.Common;
 
 namespace RCS_PanzioProjekt.Controllers
 {
@@ -11,10 +12,44 @@ namespace RCS_PanzioProjekt.Controllers
     public class RoomsController(HotelDbContext context) : ControllerBase
     {
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<RoomDisplay>>> GetAll(CancellationToken cancellationToken)
+        public async Task<ActionResult<PagedResult<RoomDisplay>>> GetAll(
+            [FromQuery] PageQuery pageQuery,
+            CancellationToken cancellationToken)
         {
-            var items = await context.Rooms
-                .OrderBy(room => room.Number)
+            var source = context.Rooms.AsNoTracking().AsQueryable();
+            var search = pageQuery.Search?.Trim();
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.ToLower();
+                var hasNumber = int.TryParse(search, out var number);
+                var hasActiveFilter = bool.TryParse(search, out var isActive);
+                if (!hasActiveFilter && (search.Equals("igen", StringComparison.OrdinalIgnoreCase) || search.Equals("nem", StringComparison.OrdinalIgnoreCase)))
+                {
+                    hasActiveFilter = true;
+                    isActive = search.Equals("igen", StringComparison.OrdinalIgnoreCase);
+                }
+                source = source.Where(room =>
+                    room.RoomType.Name.ToLower().Contains(term) ||
+                    (hasNumber && (room.Id == number || room.Number == number || room.Floor == number)) ||
+                    (hasActiveFilter && room.IsActive == isActive));
+            }
+
+            var sortBy = pageQuery.SortBy.ToLowerInvariant();
+            var descending = pageQuery.IsDescending;
+            if (!new[] { "id", "number", "floor", "roomtype", "isactive" }.Contains(sortBy))
+                return BadRequest(new ProblemDetails { Title = "Unsupported sort field." });
+
+            IOrderedQueryable<Room> ordered = sortBy switch
+            {
+                "number" => QueryableSort.OrderBy(source, room => room.Number, descending),
+                "floor" => QueryableSort.OrderBy(source, room => room.Floor, descending),
+                "roomtype" => QueryableSort.OrderBy(source, room => room.RoomType.Name, descending),
+                "isactive" => QueryableSort.OrderBy(source, room => room.IsActive, descending),
+                _ => QueryableSort.OrderBy(source, room => room.Id, descending)
+            };
+            ordered = QueryableSort.ThenBy(ordered, room => room.Id, false);
+
+            var items = await PagedResults.FromQueryAsync(ordered
                 .Select(room => new RoomDisplay
                 {
                     Id = room.Id,
@@ -22,8 +57,7 @@ namespace RCS_PanzioProjekt.Controllers
                     Floor = room.Floor,
                     RoomType = room.RoomType.Name,
                     IsActive = room.IsActive
-                })
-                .ToListAsync(cancellationToken);
+                }), pageQuery, cancellationToken);
 
             return Ok(items);
         }
