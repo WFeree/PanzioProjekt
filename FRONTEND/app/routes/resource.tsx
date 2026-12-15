@@ -1,5 +1,13 @@
+import { startOfToday } from "date-fns";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
+import DateField from "~/components/DateField";
+import { fromISO } from "~/components/DateField";
+
+import { Button } from "~/components/ui/button";
+import { Calendar } from "~/components/ui/calendar";
+import { Card, CardContent } from "~/components/ui/card";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { api } from "~/lib/api";
 import type { PagedResult } from "~/lib/types";
 
@@ -29,6 +37,14 @@ const listColumns: Record<string, string[]> = {
 };
 const pageSizes = [5, 10, 20, 50];
 const bookingStatuses = ["Függő", "Megerősített", "Bejelentkezett", "Kijelentkezett", "Lemondott"];
+
+const inputCls = "w-full rounded-md border bg-background px-3 py-2 text-sm";
+const btnCls = "inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50";
+const linkCls = "text-sm text-primary underline-offset-4 hover:underline";
+const panelCls = "flex flex-col gap-3 rounded-lg border bg-card p-4";
+const noticeCls = "rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive";
+const eyebrowCls = "text-xs font-medium uppercase tracking-wide text-muted-foreground";
+const labelCls = "flex flex-col gap-1 text-sm font-medium";
 
 function displayCell(value: unknown, field: string) {
   if (value === null || value === undefined || value === "") return "—";
@@ -203,7 +219,7 @@ export default function ResourcePage() {
     return () => { active = false; };
   }, [isNewReview, id]);
   useEffect(() => { if (isNewBooking) { const params = { page: 1, pageSize: 100, sortBy: "name", sortDirection: "asc" }; Promise.all([api.get("/api/room-types", { params }), api.get("/api/rooms", { params: { ...params, sortBy: "number" } })]).then(([types, availableRooms]) => { setRoomTypes(types.data.items); setRooms(availableRooms.data.items); }).catch(() => setError("A szobatípusok betöltése nem sikerült.")); } }, [isNewBooking]);
-  if (!selected) return <main className="page"><h1>Az oldal nem található</h1></main>;
+  if (!selected) return <main className="mx-auto max-w-6xl p-6"><h1 className="text-3xl font-bold">Az oldal nem található</h1></main>;
   const formFields = isNewBooking ? guestBookingFields : isNewReview ? fields.reviews : fields[selected.endpoint];
   const editorFields = creating && selected.endpoint === "bookings"
     ? formFields.filter(field => field !== "status")
@@ -257,102 +273,209 @@ export default function ResourcePage() {
   }
   function chooseSort(field: string) { if (effectiveSortBy === field) setSortDirection(current => current === "asc" ? "desc" : "asc"); else { setSortBy(field); setSortDirection("asc"); } setPage(1); }
   const totalPages = Math.max(listData.totalPages, 1);
-  if (isNewBooking) return <main className="reservation-page">
-    <div className="reservation-intro"><span className="eyebrow">Pihenés, ahogy megálmodta</span><h1>Új foglalás</h1><p>Válassza ki a szobatípust és az időpontot. A foglalás végösszege azonnal frissül.</p></div>
-    <div className="reservation-layout"><form className="reservation-form" onSubmit={submit}>
-      <section className="reservation-section"><span className="section-number">01</span><div className="section-content"><h2>Szállás kiválasztása</h2><p>Válassza ki az Önnek megfelelő szobatípust.</p><label htmlFor="reservation-room-type">Szobatípus</label><select id="reservation-room-type" name="roomTypeId" required value={reservationType} onChange={event => setReservationType(event.target.value)}><option value="">Válasszon szobatípust</option>{roomTypes.map(type => <option key={String(type.id)} value={String(type.id)}>{String(type.name)} · {Number(type.pricePerNight).toLocaleString("hu-HU")} Ft / éj · {String(type.capacity)} fő</option>)}</select>{chosenType && <div className="type-hint"><span>{String(chosenType.description || "Kényelmes szállás pihenéshez és feltöltődéshez.")}</span><b>{Number(chosenType.pricePerNight).toLocaleString("hu-HU")} Ft <small>/ éj</small></b></div>}</div></section>
-      <section className="reservation-section"><span className="section-number">02</span><div className="section-content"><h2>Tartózkodás időpontja</h2><p>Adja meg az érkezés és távozás napját.</p><div className="date-fields"><label>Érkezés<input type="date" name="checkIn" required value={arrival} onChange={event => setArrival(event.target.value)} min={new Date().toISOString().slice(0,10)} /></label><label>Távozás<input type="date" name="checkOut" required value={departure} onChange={event => setDeparture(event.target.value)} min={arrival || new Date().toISOString().slice(0,10)} /></label></div></div></section>
-      <section className="reservation-section"><span className="section-number">03</span><div className="section-content"><h2>Vendégek</h2><p>Hányan érkeznek?</p><label htmlFor="reservation-guests">Vendégek száma</label><input id="reservation-guests" type="number" name="numberOfGuests" min="1" max={Number(chosenType?.capacity) || 10} defaultValue="1" required /></div></section>
-      {error && <p role="alert" className="notice">{error}</p>}<button type="submit" className="reservation-submit">Foglalás elküldése <span>→</span></button>
-    </form><aside className="price-card"><span className="price-kicker">Foglalás összesítése</span><h2>Az Ön tartózkodása</h2><div className="price-summary-row"><span>Szobatípus</span><b>{chosenType ? String(chosenType.name) : "--"}</b></div><div className="price-summary-row"><span>Időtartam</span><b>{stayNights > 0 ? `${stayNights} éjszaka` : "--"}</b></div><div className="price-summary-row"><span>Éjszakánként</span><b>{chosenType ? `${Number(chosenType.pricePerNight).toLocaleString("hu-HU")} Ft` : "--"}</b></div><div className="price-total"><span>Várható végösszeg</span><strong>{price === null ? "--" : `${price.toLocaleString("hu-HU")} Ft`}</strong></div><p>A végleges ár a foglalás rögzítésekor kerül megerősítésre.</p></aside></div>
+
+  if (isNewBooking) return <main className="mx-auto max-w-5xl p-6">
+    <div className="mb-6 flex flex-col gap-1">
+      <span className={eyebrowCls}>Pihenés, ahogy megálmodta</span>
+      <h1 className="text-3xl font-bold">Új foglalás</h1>
+      <p className="text-muted-foreground">Válassza ki a szobatípust és az időpontot. A foglalás végösszege azonnal frissül.</p>
+    </div>
+    <div className="grid gap-6 md:grid-cols-[1fr_320px]">
+      <form className="flex flex-col gap-4" onSubmit={submit}>
+        <Card>
+          <CardContent className="flex flex-col gap-2">
+            <h2 className="text-xl font-semibold">Szállás kiválasztása</h2>
+            <p className="text-sm text-muted-foreground">Válassza ki az Önnek megfelelő szobatípust.</p>
+
+            <Select
+              name="roomTypeId"
+              required
+              value={reservationType}
+              onValueChange={value => setReservationType(value ?? "")}
+              items={roomTypes.map(t => ({ value: String(t.id), label: String(t.name) }))}
+            >
+              <SelectTrigger id="reservation-room-type" className="w-full">
+                <SelectValue placeholder="Válasszon szobatípust"/>
+              </SelectTrigger>
+              <SelectContent alignItemWithTrigger={false}>
+                {roomTypes.map(roomType => (
+                  <SelectItem key={String(roomType.id)} value={String(roomType.id)}>
+                    {String(roomType.name)} · {Number(roomType.pricePerNight).toLocaleString("hu-HU")} Ft / éj · {String(roomType.capacity)} fő
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {chosenType && 
+            <div className="flex items-center justify-between gap-6 rounded-md bg-muted p-3 w-auto max-w-158 h-auto">
+              <span className="wrap-anywhere">{String(chosenType.description)}</span>
+              <b className="whitespace-nowrap">{Number(chosenType.pricePerNight).toLocaleString("hu-HU")} Ft <small className="font-normal text-muted-foreground">/ éj</small></b>
+            </div>
+            }
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="flex flex-col gap-2">
+            <h2 className="text-xl font-semibold">Tartózkodás időpontja</h2>
+            <p className="text-sm text-muted-foreground">Adja meg az érkezés és távozás napját.</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <DateField
+                label="Érkezés"
+                name="checkIn"
+                value={arrival}
+                minDate={startOfToday()}
+                onChange={value => {
+                  setArrival(value);
+                  if (departure && value && departure <= value) setDeparture("");
+                }}
+              />
+
+              <DateField
+                label="Távozás"
+                name="checkOut"
+                value={departure}
+                minDate={fromISO(arrival) ? new Date(fromISO(arrival)!.getTime() + 86400000) : startOfToday()}
+                onChange={setDeparture}
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="flex flex-col gap-2">
+            <h2 className="text-xl font-semibold">Vendégek</h2>
+            <p className="text-sm text-muted-foreground">Hányan érkeznek?</p>
+            <label htmlFor="reservation-guests" className="text-sm font-medium">Vendégek száma</label>
+            <input id="reservation-guests" className={inputCls} type="number" name="numberOfGuests" min="1" max={Number(chosenType?.capacity) || 10} defaultValue="1" required />
+            
+          </CardContent>
+        </Card>
+
+        {error && <p role="alert" className={noticeCls}>{error}</p>}
+        <Button type="submit" className="w-full">Foglalás elküldése <span>→</span></Button>
+      </form>
+
+      <aside className="flex h-fit flex-col gap-3 rounded-lg border bg-card p-6 md:sticky md:top-6">
+        <span className={eyebrowCls}>Foglalás összesítése</span>
+        <h2 className="text-xl font-semibold">Az Ön tartózkodása</h2>
+        <div className="flex justify-between text-sm"><span className="text-muted-foreground">Szobatípus</span><b>{chosenType ? String(chosenType.name) : "--"}</b></div>
+        <div className="flex justify-between text-sm"><span className="text-muted-foreground">Időtartam</span><b>{stayNights > 0 ? `${stayNights} éjszaka` : "--"}</b></div>
+        <div className="flex justify-between text-sm"><span className="text-muted-foreground">Éjszakánként</span><b>{chosenType ? `${Number(chosenType.pricePerNight).toLocaleString("hu-HU")} Ft` : "--"}</b></div>
+        <div className="flex items-center justify-between border-t pt-3"><span>Várható végösszeg</span><strong className="text-xl">{price === null ? "--" : `${price.toLocaleString("hu-HU")} Ft`}</strong></div>
+        <p className="text-xs text-muted-foreground">A végleges ár a foglalás rögzítésekor kerül megerősítésre.</p>
+      </aside>
+    </div>
   </main>;
-  return <main className="page"><div className="page-heading"><div><p className="eyebrow">Panzió adminisztráció</p><h1>{isNewBooking ? "Új foglalás" : isNewReview ? "Vélemény írása" : id ? `${selected.title} · ${id}` : selected.title}</h1></div></div>
-    {error && <p role="alert" className="notice">{error}</p>}
-    {isNewReview && <section className="status-panel review-eligibility" aria-live="polite">
-      <div><p className="eyebrow">Értékelés feltétele</p><strong>{reviewBookingLoading ? "Foglalás ellenőrzése…" : reviewAllowed ? "A foglalás lezárult" : "A foglalás még nem ért véget"}</strong></div>
-      <p>{reviewBookingLoading ? "Betöltjük a foglalás állapotát." : reviewAllowed ? "Kijelentkezés után megoszthatja a tapasztalatait." : "Véleményt csak a kijelentkezést követően lehet beküldeni."}</p>
-      {reviewBooking && <span>Foglalás #{String(reviewBooking.id)} · {String(reviewBooking.status)}</span>}
-    </section>}
-    {record && id && <section className="detail-card"><div><b>Azonosító</b><span>#{id}</span></div>{Object.entries(record).filter(([k])=>k!=="id" && k!=="guestId").map(([k,v])=><div key={k}><b>{labels[k] ?? k}</b><span>{String(v ?? "—")}</span></div>)}<div className="actions">{selected.endpoint !== "bookings" && <button type="button" onClick={remove}>Törlés</button>}{key === "foglalasaim" && record.status === "Kijelentkezett" && <Link to={`/ujvelemeny/${id}`}>Értékelem a foglalást</Link>}</div></section>}
-    {isBookingDetail && record && id && <section className="status-panel">
+
+  return <main className="mx-auto flex max-w-6xl flex-col gap-4 p-6">
+    <div className="flex items-center justify-between">
       <div>
-        <p className="eyebrow">Foglalás állapota</p>
-        <h2>{currentBookingStatus}</h2>
-        <p>{bookingStatusHelp(currentBookingStatus, isAdminUser, isBookingOwner, cancellationAllowed, cancellationDeadlineDate)}</p>
+        <p className={eyebrowCls}>Panzió adminisztráció</p>
+        <h1 className="text-3xl font-bold">{isNewReview ? "Vélemény írása" : id ? `${selected.title} · ${id}` : selected.title}</h1>
       </div>
-      {allowedStatuses.length > 1 ? <form className="status-form" onSubmit={updateBookingStatus}>
-        <label htmlFor="booking_status">Következő állapot</label>
-        <select id="booking_status" name="status" value={statusDraft || currentBookingStatus} onChange={event => setStatusDraft(event.target.value)}>
+    </div>
+    {error && <p role="alert" className={noticeCls}>{error}</p>}
+
+    {isNewReview && <section className={panelCls} aria-live="polite">
+      <div><p className={eyebrowCls}>Értékelés feltétele</p><strong>{reviewBookingLoading ? "Foglalás ellenőrzése…" : reviewAllowed ? "A foglalás lezárult" : "A foglalás még nem ért véget"}</strong></div>
+      <p className="text-sm">{reviewBookingLoading ? "Betöltjük a foglalás állapotát." : reviewAllowed ? "Kijelentkezés után megoszthatja a tapasztalatait." : "Véleményt csak a kijelentkezést követően lehet beküldeni."}</p>
+      {reviewBooking && <span className="text-sm text-muted-foreground">Foglalás #{String(reviewBooking.id)} · {String(reviewBooking.status)}</span>}
+    </section>}
+
+    {record && id && <section className={panelCls}>
+      <div className="flex justify-between gap-4 text-sm"><b>Azonosító</b><span>#{id}</span></div>
+      {Object.entries(record).filter(([k]) => k !== "id" && k !== "guestId").map(([k, v]) => <div key={k} className="flex justify-between gap-4 text-sm"><b>{labels[k] ?? k}</b><span>{String(v ?? "—")}</span></div>)}
+      <div className="flex gap-3 pt-2">
+        {selected.endpoint !== "bookings" && <button type="button" className={btnCls} onClick={remove}>Törlés</button>}
+        {key === "foglalasaim" && record.status === "Kijelentkezett" && <Link className={linkCls} to={`/ujvelemeny/${id}`}>Értékelem a foglalást</Link>}
+      </div>
+    </section>}
+
+    {isBookingDetail && record && id && <section className={panelCls}>
+      <div className="flex flex-col gap-1">
+        <p className={eyebrowCls}>Foglalás állapota</p>
+        <h2 className="text-xl font-semibold">{currentBookingStatus}</h2>
+        <p className="text-sm text-muted-foreground">{bookingStatusHelp(currentBookingStatus, isAdminUser, isBookingOwner, cancellationAllowed, cancellationDeadlineDate)}</p>
+      </div>
+      {allowedStatuses.length > 1 ? <form className="flex flex-col gap-2 sm:max-w-xs" onSubmit={updateBookingStatus}>
+        <label htmlFor="booking_status" className="text-sm font-medium">Következő állapot</label>
+        <select id="booking_status" name="status" className={inputCls} value={statusDraft || currentBookingStatus} onChange={event => setStatusDraft(event.target.value)}>
           {allowedStatuses.map(status => <option key={status} value={status}>{status === currentBookingStatus ? `${status} · jelenlegi` : status}</option>)}
         </select>
-        <button type="submit" disabled={(statusDraft || currentBookingStatus) === currentBookingStatus}>Állapot mentése</button>
-      </form> : <p className="status-terminal">Ehhez az állapothoz nincs további engedélyezett lépés.</p>}
-      {statusMessage && <p role="status" className="status-success">{statusMessage}</p>}
+        <button type="submit" className={btnCls} disabled={(statusDraft || currentBookingStatus) === currentBookingStatus}>Állapot mentése</button>
+      </form> : <p className="text-sm text-muted-foreground">Ehhez az állapothoz nincs további engedélyezett lépés.</p>}
+      {statusMessage && <p role="status" className="text-sm text-green-600">{statusMessage}</p>}
     </section>}
+
     {(isNewBooking || isNewReview || creating || (id && record && !isBookingDetail)) && (
-      <form className="editor" onSubmit={submit}>
-        <h2>{isNewReview ? "Értékelés megírása" : id ? "Adatok módosítása" : "Adatok megadása"}</h2>
-        {editorFields.map(field => <label key={field}>{labels[field]}
-          {field === "roomTypeId" && isNewBooking ? <select name={field} required defaultValue=""><option value="" disabled>Válasszon szobatípust</option>{roomTypes.map(type => <option key={String(type.id)} value={String(type.id)}>{String(type.name)} · {String(type.pricePerNight)} Ft / éj · {String(type.capacity)} fő</option>)}</select>
-          : field === "status" ? <select name={field} defaultValue={String(record?.[field] ?? "Függő")}><option>Függő</option><option>Megerősített</option><option>Bejelentkezett</option><option>Kijelentkezett</option><option>Lemondott</option></select>
-            : field === "isActive" ? <input type="checkbox" name={field} defaultChecked={Boolean(record?.[field])} />
-            : <input name={field} defaultValue={field === "checkIn" || field === "checkOut" ? String(record?.[field] ?? "").slice(0, 10) : String(record?.[field] ?? "")} type={field === "checkIn" || field === "checkOut" ? "date" : field === "password" ? "password" : ["pricePerNight", "rating", "number", "floor", "capacity", "roomId", "guestId", "roomTypeId", "numberOfGuests", "bookingId"].includes(field) ? "number" : "text"} required={field !== "comment" && field !== "phone" && !(field === "password" && Boolean(id))} min={field === "rating" || field === "capacity" || field === "guestId" ? 1 : undefined} max={field === "rating" ? 5 : field === "capacity" ? 10 : undefined} disabled={isNewReview && (!reviewAllowed || reviewBookingLoading)} />}
+      <form className={`${panelCls} max-w-xl`} onSubmit={submit}>
+        <h2 className="text-xl font-semibold">{isNewReview ? "Értékelés megírása" : id ? "Adatok módosítása" : "Adatok megadása"}</h2>
+        {editorFields.map(field => <label key={field} className={labelCls}>{labels[field]}
+          {field === "roomTypeId" && isNewBooking ? <select className={inputCls} name={field} required defaultValue=""><option value="" disabled>Válasszon szobatípust</option>{roomTypes.map(type => <option key={String(type.id)} value={String(type.id)}>{String(type.name)} · {String(type.pricePerNight)} Ft / éj · {String(type.capacity)} fő</option>)}</select>
+            : field === "status" ? <select className={inputCls} name={field} defaultValue={String(record?.[field] ?? "Függő")}>{bookingStatuses.map(s => <option key={s}>{s}</option>)}</select>
+            : field === "isActive" ? <input type="checkbox" className="size-4" name={field} defaultChecked={Boolean(record?.[field])} />
+            : <input className={inputCls} name={field} defaultValue={field === "checkIn" || field === "checkOut" ? String(record?.[field] ?? "").slice(0, 10) : String(record?.[field] ?? "")} type={field === "checkIn" || field === "checkOut" ? "date" : field === "password" ? "password" : ["pricePerNight", "rating", "number", "floor", "capacity", "roomId", "guestId", "roomTypeId", "numberOfGuests", "bookingId"].includes(field) ? "number" : "text"} required={field !== "comment" && field !== "phone" && !(field === "password" && Boolean(id))} min={field === "rating" || field === "capacity" || field === "guestId" ? 1 : undefined} max={field === "rating" ? 5 : field === "capacity" ? 10 : undefined} disabled={isNewReview && (!reviewAllowed || reviewBookingLoading)} />}
         </label>)}
-        <button type="submit" disabled={isNewReview && (!reviewAllowed || reviewBookingLoading)}>Mentés</button>
+        <button type="submit" className={btnCls} disabled={isNewReview && (!reviewAllowed || reviewBookingLoading)}>Mentés</button>
       </form>
     )}
+
     {!isNewBooking && !isNewReview && !id && <>
-      <div className="toolbar list-toolbar">
-        <input aria-label="Keresés a listában" placeholder="Keresés…" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />
-        <label>Rendezés mező
-          <select value={effectiveSortBy} onChange={event => { setSortBy(event.target.value); setPage(1); }}>
+      <div className="flex flex-wrap items-end gap-3">
+        <input className={`${inputCls} sm:max-w-xs`} aria-label="Keresés a listában" placeholder="Keresés…" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />
+        <label className={labelCls}>Rendezés mező
+          <select className={inputCls} value={effectiveSortBy} onChange={event => { setSortBy(event.target.value); setPage(1); }}>
             {columns.map(column => <option key={column} value={column}>{labels[column] ?? column}</option>)}
           </select>
         </label>
-        <label>Rendezés iránya
-          <select value={sortDirection} onChange={event => { setSortDirection(event.target.value as "asc" | "desc"); setPage(1); }}>
+        <label className={labelCls}>Rendezés iránya
+          <select className={inputCls} value={sortDirection} onChange={event => { setSortDirection(event.target.value as "asc" | "desc"); setPage(1); }}>
             <option value="asc">Növekvő</option>
             <option value="desc">Csökkenő</option>
           </select>
         </label>
-        {["szobatipusok", "szobak", "vendegek", "foglalasok"].includes(key) && <Link className="primary-link" to={`/${key}/uj`}>+ Új hozzáadása</Link>}
+        {["szobatipusok", "szobak", "vendegek", "foglalasok"].includes(key) && <Link className={`${btnCls} ml-auto`} to={`/${key}/uj`}>+ Új hozzáadása</Link>}
       </div>
-      {["foglalasok", "foglalasaim"].includes(key) && <div className="booking-filter-panel editor">
-        <div className="booking-filter-heading"><strong>Foglalások szűrése</strong><span>Az időszakkal átfedő foglalások jelennek meg.</span></div>
-        <label>Állapot
-          <select value={bookingStatusFilter} onChange={event => { setBookingStatusFilter(event.target.value); setPage(1); }}>
+
+      {["foglalasok", "foglalasaim"].includes(key) && <div className={`${panelCls} sm:flex-row sm:flex-wrap sm:items-end`}>
+        <div className="flex flex-col"><strong>Foglalások szűrése</strong><span className="text-xs text-muted-foreground">Az időszakkal átfedő foglalások jelennek meg.</span></div>
+        <label className={labelCls}>Állapot
+          <select className={inputCls} value={bookingStatusFilter} onChange={event => { setBookingStatusFilter(event.target.value); setPage(1); }}>
             <option value="">Minden állapot</option>
             {bookingStatuses.map(status => <option key={status} value={status}>{status}</option>)}
           </select>
         </label>
-        <label>Időszak kezdete<input type="date" value={bookingFromDate} onChange={event => { setBookingFromDate(event.target.value); setPage(1); }} max={bookingToDate || undefined} /></label>
-        <label>Időszak vége<input type="date" value={bookingToDate} onChange={event => { setBookingToDate(event.target.value); setPage(1); }} min={bookingFromDate || undefined} /></label>
-        {(bookingStatusFilter || bookingFromDate || bookingToDate) && <button type="button" className="clear-booking-filters" onClick={() => { setBookingStatusFilter(""); setBookingFromDate(""); setBookingToDate(""); setPage(1); }}>Szűrők törlése</button>}
+        <label className={labelCls}>Időszak kezdete<input className={inputCls} type="date" value={bookingFromDate} onChange={event => { setBookingFromDate(event.target.value); setPage(1); }} max={bookingToDate || undefined} /></label>
+        <label className={labelCls}>Időszak vége<input className={inputCls} type="date" value={bookingToDate} onChange={event => { setBookingToDate(event.target.value); setPage(1); }} min={bookingFromDate || undefined} /></label>
+        {(bookingStatusFilter || bookingFromDate || bookingToDate) && <button type="button" className="text-sm text-primary hover:underline" onClick={() => { setBookingStatusFilter(""); setBookingFromDate(""); setBookingToDate(""); setPage(1); }}>Szűrők törlése</button>}
       </div>}
-      <div className="table-wrap">
-        <table className="data-table">
-          <thead><tr>{columns.map(column => <th key={column} aria-sort={effectiveSortBy === column ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
-            <button type="button" className="sort-button" onClick={() => chooseSort(column)}>{labels[column] ?? column}{effectiveSortBy === column ? (sortDirection === "asc" ? " ▲" : " ▼") : ""}</button>
+
+      <div className="overflow-x-auto rounded-lg border">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-muted"><tr>{columns.map(column => <th key={column} className="px-3 py-2 font-medium" aria-sort={effectiveSortBy === column ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
+            <button type="button" className="font-medium hover:underline" onClick={() => chooseSort(column)}>{labels[column] ?? column}{effectiveSortBy === column ? (sortDirection === "asc" ? " ▲" : " ▼") : ""}</button>
           </th>)}</tr></thead>
-          <tbody>
-            {listLoading ? <tr><td colSpan={columns.length} className="table-empty">Betöltés…</td></tr>
-              : items.length === 0 ? <tr><td colSpan={columns.length} className="table-empty">Nincs megjeleníthető találat.</td></tr>
-                : items.map(item => <tr key={String(item.id)}>{columns.map(column => <td key={column}>
-                  {column === "id" ? <span className="table-actions"><Link to={`/${key}/${item.id}`}>#{String(item.id)}</Link>{key === "foglalasaim" && item.status === "Kijelentkezett" && <Link className="subtle-link" to={`/ujvelemeny/${item.id}`}>Véleményt írok</Link>}</span> : displayCell(item[column], column)}
+          <tbody className="divide-y">
+            {listLoading ? <tr><td colSpan={columns.length} className="px-3 py-6 text-center text-muted-foreground">Betöltés…</td></tr>
+              : items.length === 0 ? <tr><td colSpan={columns.length} className="px-3 py-6 text-center text-muted-foreground">Nincs megjeleníthető találat.</td></tr>
+                : items.map(item => <tr key={String(item.id)}>{columns.map(column => <td key={column} className="px-3 py-2">
+                  {column === "id" ? <span className="flex flex-col gap-1"><Link className={linkCls} to={`/${key}/${item.id}`}>#{String(item.id)}</Link>{key === "foglalasaim" && item.status === "Kijelentkezett" && <Link className="text-xs text-muted-foreground hover:underline" to={`/ujvelemeny/${item.id}`}>Véleményt írok</Link>}</span> : displayCell(item[column], column)}
                 </td>)}</tr>)}
           </tbody>
         </table>
       </div>
-      <div className="pagination-bar">
+
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <span>{listData.totalCount} találat · {listData.page} / {totalPages}. oldal</span>
-        <label>Elemek oldalanként
-          <select value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setPage(1); }}>
+        <label className="flex items-center gap-2">Elemek oldalanként
+          <select className={`${inputCls} w-auto`} value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setPage(1); }}>
             {pageSizes.map(size => <option key={size} value={size}>{size}</option>)}
           </select>
         </label>
-        <div className="pagination-actions">
-          <button type="button" disabled={listData.page <= 1 || listLoading} onClick={() => setPage(current => Math.max(1, current - 1))}>Előző</button>
-          <button type="button" disabled={listData.page >= listData.totalPages || listLoading} onClick={() => setPage(current => current + 1)}>Következő</button>
+        <div className="flex gap-2">
+          <button type="button" className={btnCls} disabled={listData.page <= 1 || listLoading} onClick={() => setPage(current => Math.max(1, current - 1))}>Előző</button>
+          <button type="button" className={btnCls} disabled={listData.page >= listData.totalPages || listLoading} onClick={() => setPage(current => current + 1)}>Következő</button>
         </div>
       </div>
     </>}
