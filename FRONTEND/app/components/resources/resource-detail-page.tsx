@@ -1,9 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react"
-import { Link, useNavigate } from "react-router"
-import { ArrowLeft, CalendarDays, Trash2 } from "lucide-react"
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react"
+import { Link, useNavigate, useSearchParams } from "react-router"
+import { ArrowLeft, CalendarDays, Pencil, Trash2 } from "lucide-react"
 import { api } from "~/lib/api"
 import {
   availableBookingStatuses,
+  bookingStatuses,
   bookingStatusHelp,
   canCancelBooking,
   cancellationDeadline,
@@ -12,10 +18,10 @@ import {
   formFieldType,
   getApiErrorMessage,
   readGuestId,
-  readIsAdmin,
   resources,
   type ResourceKey,
 } from "~/lib/resources"
+import { getNavigationMode, subscribeToAuthChanges } from "~/lib/auth"
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert"
 import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
@@ -55,6 +61,14 @@ type ResourceDetailPageProps = {
 }
 
 type ResourceRecord = Record<string, unknown>
+type RoomTypeOption = { id: number; name: string }
+type RoomOption = {
+  id: number
+  number: number
+  floor: number
+  roomType: string
+  isActive: boolean
+}
 
 const numericFields = new Set([
   "guestId",
@@ -75,20 +89,43 @@ export function ResourceDetailPage({
   ownerView = false,
 }: ResourceDetailPageProps) {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const definition = resources[resource]
   const isCreating = id === "uj"
+  const requestedEditMode = searchParams.get("edit") === "1"
   const isBooking = resource === "bookings"
+  const isAdmin = useSyncExternalStore(
+    subscribeToAuthChanges,
+    () => getNavigationMode() === "admin",
+    () => false
+  )
   const [record, setRecord] = useState<ResourceRecord | null>(null)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(!isCreating)
   const [saving, setSaving] = useState(false)
-  const [isAdmin, setIsAdmin] = useState(false)
   const [guestId, setGuestId] = useState<number | null>(null)
   const [statusDraft, setStatusDraft] = useState("")
   const [statusMessage, setStatusMessage] = useState("")
+  const [roomTypes, setRoomTypes] = useState<RoomTypeOption[]>([])
+  const [roomTypeId, setRoomTypeId] = useState("")
+  const [roomTypesLoading, setRoomTypesLoading] = useState(false)
+  const [rooms, setRooms] = useState<RoomOption[]>([])
+  const [selectedRoomId, setSelectedRoomId] = useState("")
+  const [roomsLoading, setRoomsLoading] = useState(false)
+  const canManageRecord = isAdmin && !ownerView
+  const currentStatus = String(record?.status ?? "")
+  const cancelAllowed = canCancelBooking(record?.checkIn)
+  const canOwnerEditBooking =
+    ownerView &&
+    isBooking &&
+    guestId !== null &&
+    Number(record?.guestId) === guestId &&
+    cancelAllowed &&
+    (currentStatus === "Függő" || currentStatus === "Megerősített")
+  const isEditing =
+    requestedEditMode && (canManageRecord || canOwnerEditBooking)
 
   useEffect(() => {
-    setIsAdmin(readIsAdmin())
     setGuestId(readGuestId())
   }, [])
 
@@ -118,9 +155,80 @@ export function ResourceDetailPage({
     }
   }, [definition.endpoint, id, isCreating])
 
+  useEffect(() => {
+    if (resource !== "rooms" || (!isCreating && !isEditing)) return
+
+    let active = true
+    setRoomTypesLoading(true)
+
+    api
+      .get<{ items: RoomTypeOption[] }>("/api/room-types", {
+        params: {
+          page: 1,
+          pageSize: 100,
+          sortBy: "name",
+          sortDirection: "asc",
+        },
+      })
+      .then((response) => {
+        if (active) setRoomTypes(response.data.items)
+      })
+      .catch(() => {
+        if (active) setError("A szobatípusok betöltése nem sikerült.")
+      })
+      .finally(() => {
+        if (active) setRoomTypesLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [isCreating, isEditing, resource])
+
+  useEffect(() => {
+    if (resource !== "bookings" || (!isCreating && !isEditing)) return
+
+    let active = true
+    setRoomsLoading(true)
+
+    api
+      .get<{ items: RoomOption[] }>("/api/rooms", {
+        params: {
+          page: 1,
+          pageSize: 100,
+          sortBy: "number",
+          sortDirection: "asc",
+        },
+      })
+      .then((response) => {
+        if (active)
+          setRooms(response.data.items.filter((room) => room.isActive))
+      })
+      .catch(() => {
+        if (active) setError("A szobák betöltése nem sikerült.")
+      })
+      .finally(() => {
+        if (active) setRoomsLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [isCreating, isEditing, resource])
+
+  useEffect(() => {
+    if (resource !== "rooms" || !record?.roomType) return
+
+    const currentType = roomTypes.find((type) => type.name === record.roomType)
+    if (currentType) setRoomTypeId(String(currentType.id))
+  }, [record?.roomType, resource, roomTypes])
+
+  useEffect(() => {
+    if (resource !== "bookings" || !record?.roomId) return
+    setSelectedRoomId(String(record.roomId))
+  }, [record?.roomId, resource])
+
   const isOwner = guestId !== null && Number(record?.guestId) === guestId
-  const currentStatus = String(record?.status ?? "")
-  const cancelAllowed = canCancelBooking(record?.checkIn)
   const deadline = cancellationDeadline(record?.checkIn)
   const allowedStatuses =
     isBooking && record
@@ -147,7 +255,9 @@ export function ResourceDetailPage({
   }
   const pageTitle = isCreating
     ? createTitles[resource]
-    : `${detailTitles[resource]} · ${id}`
+    : isEditing
+      ? `Szerkesztés · ${detailTitles[resource]} · ${id}`
+      : `${detailTitles[resource]} · ${id}`
 
   async function saveRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -165,13 +275,25 @@ export function ResourceDetailPage({
     if (resource === "rooms") values.isActive = formData.has("isActive")
 
     if (resource === "bookings") {
-      const ownerId = Number(values.guestId)
+      const ownerId = Number(ownerView ? record?.guestId : values.guestId)
       if (!Number.isInteger(ownerId) || ownerId < 1) {
         setError("A foglaló vendég azonosítóját meg kell adni.")
         return
       }
       values.guestId = ownerId
-      if (isCreating) values.status = "Függő"
+      if (ownerView) {
+        values.status = String(record?.status ?? "")
+      } else if (isCreating) values.status = "Függő"
+      else values.status = statusDraft || String(record?.status ?? "")
+    }
+
+    if (resource === "rooms") {
+      const selectedRoomTypeId = Number(values.roomTypeId)
+      if (!Number.isInteger(selectedRoomTypeId) || selectedRoomTypeId < 1) {
+        setError("Válasszon szobatípust.")
+        return
+      }
+      values.roomTypeId = selectedRoomTypeId
     }
 
     if (resource === "room-types") {
@@ -186,20 +308,20 @@ export function ResourceDetailPage({
     setError("")
 
     try {
-      const isEditing = !isCreating && record !== null
-      const url = isEditing
+      const isUpdating = !isCreating && record !== null
+      const url = isUpdating
         ? `/api/${definition.endpoint}/${id}`
         : `/api/${definition.endpoint}`
 
-      if (isEditing) values.id = Number(id)
+      if (isUpdating) values.id = Number(id)
 
       await api.request({
-        method: isEditing ? "put" : "post",
+        method: isUpdating ? "put" : "post",
         url,
         data: values,
       })
 
-      navigate(`/${definition.path}`)
+      navigate(ownerView ? "/foglalasaim" : `/${definition.path}`)
     } catch (reason) {
       setError(
         getApiErrorMessage(
@@ -245,6 +367,31 @@ export function ResourceDetailPage({
     }
   }
 
+  async function cancelOwnBooking() {
+    if (
+      !record ||
+      !ownerView ||
+      !isOwner ||
+      !allowedStatuses.includes("Lemondott")
+    ) {
+      return
+    }
+
+    setError("")
+    setStatusMessage("")
+
+    try {
+      await api.patch(`/api/bookings/${id}/status`, { status: "Lemondott" })
+      setRecord((current) =>
+        current ? { ...current, status: "Lemondott" } : current
+      )
+      setStatusDraft("Lemondott")
+      setStatusMessage("A foglalást lemondtuk.")
+    } catch (reason) {
+      setError(getApiErrorMessage(reason, "A foglalás lemondása nem sikerült."))
+    }
+  }
+
   if (loading) {
     return (
       <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
@@ -270,41 +417,72 @@ export function ResourceDetailPage({
             Vissza a listához
           </Button>
           <p className="text-sm font-semibold tracking-[0.16em] text-primary uppercase">
-            Panzió adminisztráció
+            {ownerView ? "Saját fiók" : "Panzió adminisztráció"}
           </p>
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
             {pageTitle}
           </h1>
         </div>
 
-        {record && !isBooking && (
-          <AlertDialog>
-            <AlertDialogTrigger
+        {record && (canManageRecord || canOwnerEditBooking) && (
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button
+              variant="outline"
+              className="w-full sm:w-auto"
               render={
-                <Button variant="destructive" className="w-full sm:w-auto" />
+                <Link
+                  to={
+                    isEditing
+                      ? `/${ownerView ? "foglalasaim" : definition.path}/${id}`
+                      : `/${ownerView ? "foglalasaim" : definition.path}/${id}?edit=1`
+                  }
+                />
               }
             >
-              <Trash2 aria-hidden="true" />
-              Törlés
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  Biztosan törli ezt az elemet?
-                </AlertDialogTitle>
-                <AlertDialogDescription>
-                  A művelet nem vonható vissza. Ha az elemhez más adat
-                  kapcsolódik, a törlés sikertelen lehet.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Mégse</AlertDialogCancel>
-                <AlertDialogAction variant="destructive" onClick={deleteRecord}>
+              <Pencil aria-hidden="true" />
+              {isEditing
+                ? "Szerkesztés bezárása"
+                : ownerView
+                  ? "Foglalás módosítása"
+                  : "Szerkesztés"}
+            </Button>
+
+            {canManageRecord && (
+              <AlertDialog>
+                <AlertDialogTrigger
+                  render={
+                    <Button
+                      variant="destructive"
+                      className="w-full sm:w-auto"
+                    />
+                  }
+                >
+                  <Trash2 aria-hidden="true" />
                   Törlés
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>
+                      Biztosan törli ezt a bejegyzést?
+                    </AlertDialogTitle>
+                    <AlertDialogDescription>
+                      A művelet nem vonható vissza. A kapcsolódó foglalások vagy
+                      vélemények miatt a törlés meghiúsulhat.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Mégse</AlertDialogCancel>
+                    <AlertDialogAction
+                      variant="destructive"
+                      onClick={deleteRecord}
+                    >
+                      Törlés
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+          </div>
         )}
       </div>
 
@@ -338,7 +516,7 @@ export function ResourceDetailPage({
                 </div>
               ))}
 
-            {ownerView && record.status === "Kijelentkezett" && (
+            {ownerView && isOwner && record.status === "Kijelentkezett" && (
               <div className="sm:col-span-2">
                 <Button
                   variant="outline"
@@ -352,7 +530,7 @@ export function ResourceDetailPage({
         </Card>
       )}
 
-      {isBooking && record && (
+      {isBooking && record && !isEditing && (
         <Card>
           <CardHeader>
             <div className="flex items-center gap-2">
@@ -382,7 +560,42 @@ export function ResourceDetailPage({
               {currentStatus}
             </Badge>
 
-            {allowedStatuses.length > 1 ? (
+            {ownerView ? (
+              isOwner && allowedStatuses.includes("Lemondott") ? (
+                <AlertDialog>
+                  <AlertDialogTrigger
+                    render={<Button variant="destructive" className="w-fit" />}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    Foglalás lemondása
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>
+                        Lemondja ezt a foglalást?
+                      </AlertDialogTitle>
+                      <AlertDialogDescription>
+                        A lemondás után a foglalás állapota nem állítható
+                        vissza.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Mégse</AlertDialogCancel>
+                      <AlertDialogAction
+                        variant="destructive"
+                        onClick={cancelOwnBooking}
+                      >
+                        Foglalás lemondása
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Ezt a foglalást ebből a fiókból már nem lehet lemondani.
+                </p>
+              )
+            ) : isAdmin && allowedStatuses.length > 1 ? (
               <form
                 className="grid max-w-md gap-3"
                 onSubmit={updateBookingStatus}
@@ -434,22 +647,36 @@ export function ResourceDetailPage({
         </Card>
       )}
 
-      {(!isBooking || isCreating) && (
+      {((isCreating && isAdmin) ||
+        (isEditing && (canManageRecord || canOwnerEditBooking))) && (
         <Card>
           <CardHeader>
             <CardTitle>
-              {isCreating ? "Adatok megadása" : "Adatok módosítása"}
+              {isCreating
+                ? "Új bejegyzés adatai"
+                : ownerView
+                  ? "Foglalás módosítása"
+                  : "Bejegyzés szerkesztése"}
             </CardTitle>
             <CardDescription>
-              A csillaggal jelölt mezők kitöltése kötelező. A mentés után
-              visszatér a listához.
+              {ownerView
+                ? "A közelgő, függő vagy megerősített foglalás adatai módosíthatók."
+                : "A csillaggal jelölt mezők kitöltése kötelező. A mentés után visszatér a listához."}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form className="grid gap-5 sm:grid-cols-2" onSubmit={saveRecord}>
               {definition.fields
                 .filter(
-                  (field) => !(isBooking && isCreating && field === "status")
+                  (field) =>
+                    !(isBooking && isCreating && field === "status") &&
+                    !(ownerView && isBooking && field === "guestId") &&
+                    !(ownerView && isBooking && field === "status") &&
+                    !(
+                      isEditing &&
+                      resource === "guests" &&
+                      field === "password"
+                    )
                 )
                 .map((field) => {
                   const fieldType = formFieldType(field)
@@ -476,6 +703,119 @@ export function ResourceDetailPage({
                           {fieldLabels[field]}
                         </span>
                       </label>
+                    )
+                  }
+
+                  if (field === "roomTypeId") {
+                    return (
+                      <div key={field} className="grid gap-2">
+                        <Label htmlFor="field-roomTypeId">
+                          Szobatípus {required ? "*" : ""}
+                        </Label>
+                        <input
+                          type="hidden"
+                          name="roomTypeId"
+                          value={roomTypeId}
+                        />
+                        <Select
+                          value={roomTypeId || null}
+                          onValueChange={(value) => setRoomTypeId(value ?? "")}
+                          disabled={roomTypesLoading || roomTypes.length === 0}
+                        >
+                          <SelectTrigger
+                            id="field-roomTypeId"
+                            className="w-full"
+                          >
+                            <SelectValue
+                              placeholder={
+                                roomTypesLoading
+                                  ? "Szobatípusok betöltése…"
+                                  : "Válasszon szobatípust"
+                              }
+                            />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {roomTypes.map((type) => (
+                              <SelectItem key={type.id} value={String(type.id)}>
+                                {type.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )
+                  }
+
+                  if (field === "roomId") {
+                    return (
+                      <div key={field} className="grid gap-2">
+                        <Label htmlFor="field-roomId">
+                          Szoba {required ? "*" : ""}
+                        </Label>
+                        <input
+                          type="hidden"
+                          name="roomId"
+                          value={selectedRoomId}
+                        />
+                        <Select
+                          value={selectedRoomId || null}
+                          onValueChange={(value) =>
+                            setSelectedRoomId(value ?? "")
+                          }
+                          disabled={roomsLoading || rooms.length === 0}
+                        >
+                          <SelectTrigger id="field-roomId" className="w-full">
+                            <SelectValue
+                              placeholder={
+                                roomsLoading
+                                  ? "Szobák betöltése…"
+                                  : "Válasszon szobát"
+                              }
+                            />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {rooms.map((room) => (
+                              <SelectItem key={room.id} value={String(room.id)}>
+                                {room.number}. szoba · {room.roomType} ·{" "}
+                                {room.floor}. emelet
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )
+                  }
+
+                  if (field === "status") {
+                    const selectedStatus =
+                      statusDraft || String(value ?? "Függő")
+
+                    return (
+                      <div key={field} className="grid gap-2">
+                        <Label htmlFor="field-status">Állapot *</Label>
+                        <input
+                          type="hidden"
+                          name="status"
+                          value={selectedStatus}
+                        />
+                        <Select
+                          value={selectedStatus}
+                          onValueChange={(value) =>
+                            setStatusDraft(value ?? selectedStatus)
+                          }
+                        >
+                          <SelectTrigger id="field-status" className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {bookingStatuses.map((status) => (
+                              <SelectItem key={status} value={status}>
+                                {status}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
                     )
                   }
 
@@ -536,7 +876,15 @@ export function ResourceDetailPage({
                 <Button
                   type="button"
                   variant="outline"
-                  render={<Link to={`/${definition.path}`} />}
+                  render={
+                    <Link
+                      to={
+                        isEditing
+                          ? `/${ownerView ? "foglalasaim" : definition.path}/${id}`
+                          : `/${ownerView ? "foglalasaim" : definition.path}`
+                      }
+                    />
+                  }
                 >
                   Mégse
                 </Button>

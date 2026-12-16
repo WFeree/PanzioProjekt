@@ -9,6 +9,7 @@ using RCS_PanzioProjekt.DTOs.Common;
 namespace RCS_PanzioProjekt.Controllers
 {
     [ApiController]
+    [Microsoft.AspNetCore.Authorization.Authorize]
     [Route("api/bookings")]
     public class BookingsController(HotelDbContext context) : ControllerBase
     {
@@ -18,8 +19,17 @@ namespace RCS_PanzioProjekt.Controllers
             CancellationToken cancellationToken)
         {
             var source = context.Bookings.AsNoTracking().AsQueryable();
-            if (pageQuery.GuestId is int guestId)
+            if (!User.IsInRole("Admin"))
+            {
+                if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var guestId))
+                    return Forbid();
+
                 source = source.Where(booking => booking.GuestId == guestId);
+            }
+            else if (pageQuery.GuestId is int requestedGuestId)
+            {
+                source = source.Where(booking => booking.GuestId == requestedGuestId);
+            }
 
             if (pageQuery.Status is BookingStatus requestedStatus)
             {
@@ -83,7 +93,16 @@ namespace RCS_PanzioProjekt.Controllers
         [HttpGet("{id:int}")]
         public async Task<ActionResult<BookingDisplay>> GetById(int id, CancellationToken cancellationToken)
         {
-            var item = await context.Bookings
+            var source = context.Bookings.AsNoTracking().AsQueryable();
+            if (!User.IsInRole("Admin"))
+            {
+                if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var guestId))
+                    return Forbid();
+
+                source = source.Where(booking => booking.GuestId == guestId);
+            }
+
+            var item = await source
                 .Where(booking => booking.Id == id)
                 .Select(ToDisplay())
                 .FirstOrDefaultAsync(cancellationToken);
@@ -94,6 +113,11 @@ namespace RCS_PanzioProjekt.Controllers
         [HttpPost]
         public async Task<ActionResult<BookingDisplay>> Create(BookingCreate request, CancellationToken cancellationToken)
         {
+            if (!User.IsInRole("Admin") &&
+                (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var guestId) ||
+                 guestId != request.GuestId))
+                return Forbid();
+
             if (request.Status != BookingStatus.Függő)
                 return BadRequest(new ProblemDetails { Title = "Új foglalás csak függő állapotban hozható létre." });
 
@@ -149,8 +173,7 @@ namespace RCS_PanzioProjekt.Controllers
         {
             if (User.Identity?.IsAuthenticated != true)
                 return Unauthorized(new ProblemDetails { Title = "A foglalás módosításához jelentkezzen be." });
-            if (!User.IsInRole("Admin"))
-                return Forbid();
+            var isAdmin = User.IsInRole("Admin");
 
             if (request.Id != 0 && request.Id != id)
                 return BadRequest(new ProblemDetails { Title = "The route id and body id must match." });
@@ -159,10 +182,29 @@ namespace RCS_PanzioProjekt.Controllers
             if (booking is null)
                 return NotFound();
 
+            if (!isAdmin)
+            {
+                if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var guestId) ||
+                    booking.GuestId != guestId)
+                    return Forbid();
+
+                if ((booking.Status is not BookingStatus.Függő and not BookingStatus.Megerősített) ||
+                    booking.CheckIn.Date <= DateTime.Today)
+                    return Conflict(new ProblemDetails
+                    {
+                        Title = "Csak a közelgő, függő vagy megerősített foglalás módosítható."
+                    });
+
+                if (request.Status != booking.Status)
+                    return Forbid();
+            }
+
             var checkIn = request.CheckIn.Date;
             var checkOut = request.CheckOut.Date;
             if (checkOut <= checkIn)
                 return BadRequest(new ProblemDetails { Title = "A távozás dátumának az érkezés után kell lennie." });
+            if (!isAdmin && checkIn <= DateTime.Today)
+                return BadRequest(new ProblemDetails { Title = "A módosított érkezésnek a jövőben kell lennie." });
 
             var room = await context.Rooms
                 .Where(item => item.Id == request.RoomId)
@@ -179,7 +221,8 @@ namespace RCS_PanzioProjekt.Controllers
                 return Conflict(new ProblemDetails { Title = "Inaktív szobához nem rendelhető foglalás." });
             if (request.NumberOfGuests < 1 || request.NumberOfGuests > room.Capacity)
                 return BadRequest(new ProblemDetails { Title = $"A vendégek száma 1 és {room.Capacity} között lehet ennél a szobatípusnál." });
-            if (request.GuestId <= 0 || !await context.Guests.AnyAsync(guest => guest.Id == request.GuestId, cancellationToken))
+            var guestIdToSave = isAdmin ? request.GuestId : booking.GuestId;
+            if (guestIdToSave <= 0 || !await context.Guests.AnyAsync(guest => guest.Id == guestIdToSave, cancellationToken))
                 return BadRequest(new ProblemDetails { Title = "Érvényes foglaló vendég megadása kötelező." });
 
             var statusError = ValidateStatusChange(booking, request.Status);
@@ -190,7 +233,7 @@ namespace RCS_PanzioProjekt.Controllers
                 await HasOverlappingBookingAsync(request.RoomId, checkIn, checkOut, id, cancellationToken))
                 return Conflict(new ProblemDetails { Title = "A szoba a megadott időszakban már foglalt." });
 
-            booking.GuestId = request.GuestId;
+            booking.GuestId = guestIdToSave;
             booking.RoomId = request.RoomId;
             booking.CheckIn = checkIn;
             booking.CheckOut = checkOut;
@@ -199,6 +242,34 @@ namespace RCS_PanzioProjekt.Controllers
             booking.TotalPrice = room.PricePerNight * (checkOut - checkIn).Days;
 
             await context.SaveChangesAsync(cancellationToken);
+            return NoContent();
+        }
+
+        [HttpDelete("{id:int}")]
+        public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
+        {
+            if (User.Identity?.IsAuthenticated != true)
+                return Unauthorized(new ProblemDetails { Title = "A foglalás törléséhez jelentkezzen be." });
+            if (!User.IsInRole("Admin"))
+                return Forbid();
+
+            var booking = await context.Bookings.FindAsync([id], cancellationToken);
+            if (booking is null)
+                return NotFound();
+
+            context.Bookings.Remove(booking);
+            try
+            {
+                await context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Title = "A foglalás nem törölhető, mert kapcsolódó értékelés tartozik hozzá."
+                });
+            }
+
             return NoContent();
         }
 
@@ -284,6 +355,7 @@ namespace RCS_PanzioProjekt.Controllers
             {
                 Id = booking.Id,
                 GuestId = booking.GuestId,
+                RoomId = booking.RoomId,
                 GuestName = booking.Guest == null ? "(no guest)" : booking.Guest.Name,
                 RoomAndFloor = $"{booking.Room.Floor}/{booking.Room.Number}",
                 CheckIn = booking.CheckIn,

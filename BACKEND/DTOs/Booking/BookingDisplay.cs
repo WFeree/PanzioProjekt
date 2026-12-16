@@ -7,6 +7,7 @@ namespace RCS_PanzioProjekt.DTOs.Booking
     {
         public int Id { get; set; }
         public int? GuestId { get; set; }
+        public int RoomId { get; set; }
         [Display(Name = "Vendég")]
         public string GuestName { get; set; }
         [Display(Name = "Szoba")]

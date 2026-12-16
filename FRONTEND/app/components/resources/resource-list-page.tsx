@@ -1,20 +1,42 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { Link, useNavigate } from "react-router"
-import { ArrowDown, ArrowUp, ArrowUpDown, Plus, Search } from "lucide-react"
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Eye,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react"
 import { api } from "~/lib/api"
 import {
   bookingStatuses,
   displayCell,
   fieldLabels,
+  getApiErrorMessage,
   pageSizes,
   readGuestId,
+  canCancelBooking,
   resources,
   type ResourceKey,
 } from "~/lib/resources"
 import type { PagedResult } from "~/lib/types"
+import { getNavigationMode, subscribeToAuthChanges } from "~/lib/auth"
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert"
 import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog"
 import {
   Card,
   CardContent,
@@ -85,6 +107,11 @@ export function ResourceListPage({
   const navigate = useNavigate()
   const definition = resources[resource]
   const isBookingList = resource === "bookings"
+  const isAdminUser = useSyncExternalStore(
+    subscribeToAuthChanges,
+    () => getNavigationMode() === "admin",
+    () => false
+  )
   const basePath = ownerOnly ? "/foglalasaim" : `/${definition.path}`
 
   const [listData, setListData] = useState(emptyResult)
@@ -98,6 +125,11 @@ export function ResourceListPage({
   const [bookingStatus, setBookingStatus] = useState("")
   const [fromDate, setFromDate] = useState("")
   const [toDate, setToDate] = useState("")
+  const [recordToDelete, setRecordToDelete] = useState<ResourceRecord | null>(
+    null
+  )
+  const [deleteLoading, setDeleteLoading] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
 
   const effectiveSortBy = definition.columns.includes(sortBy) ? sortBy : "id"
   const totalPages = Math.max(listData.totalPages, 1)
@@ -181,6 +213,7 @@ export function ResourceListPage({
     sortDirection,
     toDate,
     bookingStatus,
+    refreshKey,
   ])
 
   function chooseSort(field: string) {
@@ -198,12 +231,48 @@ export function ResourceListPage({
     setPage(1)
   }
 
+  async function deleteRecord() {
+    if (!recordToDelete) return
+
+    setDeleteLoading(true)
+    setError("")
+
+    try {
+      if (ownerOnly) {
+        await api.patch(`/api/bookings/${recordToDelete.id}/status`, {
+          status: "Lemondott",
+        })
+      } else {
+        await api.delete(`/api/${definition.endpoint}/${recordToDelete.id}`)
+      }
+      setRecordToDelete(null)
+
+      if (listData.items.length === 1 && page > 1) {
+        setPage((current) => Math.max(1, current - 1))
+      } else {
+        setRefreshKey((current) => current + 1)
+      }
+    } catch (reason) {
+      setRecordToDelete(null)
+      setError(
+        getApiErrorMessage(
+          reason,
+          ownerOnly
+            ? "A foglalás lemondása nem sikerült."
+            : "A törlés nem sikerült. Próbálja újra később."
+        )
+      )
+    } finally {
+      setDeleteLoading(false)
+    }
+  }
+
   return (
     <main className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-8 sm:px-6 lg:px-8">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-2">
           <p className="text-sm font-semibold tracking-[0.16em] text-primary uppercase">
-            Panzió adminisztráció
+            {ownerOnly ? "Saját fiók" : "Panzió adminisztráció"}
           </p>
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
             {ownerOnly ? "Foglalásaim" : definition.title}
@@ -211,7 +280,7 @@ export function ResourceListPage({
           <p className="max-w-2xl text-muted-foreground">{description}</p>
         </div>
 
-        {definition.canCreate && !ownerOnly && (
+        {definition.canCreate && !ownerOnly && isAdminUser && (
           <Button
             render={<Link to={`${basePath}/uj`} />}
             className="w-full sm:w-auto"
@@ -415,6 +484,7 @@ export function ResourceListPage({
                       </Button>
                     </TableHead>
                   ))}
+                  <TableHead className="w-64">Műveletek</TableHead>
                 </TableRow>
               </TableHeader>
 
@@ -422,7 +492,7 @@ export function ResourceListPage({
                 {loading ? (
                   <TableRow>
                     <TableCell
-                      colSpan={definition.columns.length}
+                      colSpan={definition.columns.length + 1}
                       className="h-28 text-center text-muted-foreground"
                     >
                       <span role="status">A lista betöltése…</span>
@@ -431,7 +501,7 @@ export function ResourceListPage({
                 ) : listData.items.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={definition.columns.length}
+                      colSpan={definition.columns.length + 1}
                       className="h-36 text-center"
                     >
                       <p className="font-medium">
@@ -452,28 +522,9 @@ export function ResourceListPage({
                           className="max-w-72 whitespace-normal"
                         >
                           {column === "id" ? (
-                            <div className="flex flex-col items-start gap-1">
-                              <Button
-                                variant="link"
-                                className="h-auto p-0"
-                                render={<Link to={`${basePath}/${item.id}`} />}
-                              >
-                                #{String(item.id)}
-                              </Button>
-                              {ownerOnly &&
-                                item.status === "Kijelentkezett" && (
-                                  <Button
-                                    variant="link"
-                                    size="sm"
-                                    className="h-auto p-0 text-muted-foreground"
-                                    render={
-                                      <Link to={`/ujvelemeny/${item.id}`} />
-                                    }
-                                  >
-                                    Véleményt írok
-                                  </Button>
-                                )}
-                            </div>
+                            <span className="font-medium">
+                              #{String(item.id)}
+                            </span>
                           ) : column === "status" ? (
                             <Badge
                               variant={
@@ -489,12 +540,127 @@ export function ResourceListPage({
                           )}
                         </TableCell>
                       ))}
+                      <TableCell className="min-w-64">
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            render={<Link to={`${basePath}/${item.id}`} />}
+                          >
+                            <Eye aria-hidden="true" />
+                            Részletek
+                          </Button>
+
+                          {ownerOnly && item.status === "Kijelentkezett" && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              render={<Link to={`/ujvelemeny/${item.id}`} />}
+                            >
+                              Vélemény
+                            </Button>
+                          )}
+
+                          {ownerOnly &&
+                            (item.status === "Függő" ||
+                              item.status === "Megerősített") &&
+                            canCancelBooking(item.checkIn) && (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  render={
+                                    <Link
+                                      to={`${basePath}/${item.id}?edit=1`}
+                                    />
+                                  }
+                                >
+                                  <Pencil aria-hidden="true" />
+                                  Módosítás
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="text-destructive hover:text-destructive"
+                                  onClick={() => setRecordToDelete(item)}
+                                >
+                                  <Trash2 aria-hidden="true" />
+                                  Lemondás
+                                </Button>
+                              </>
+                            )}
+
+                          {!ownerOnly && isAdminUser && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                render={
+                                  <Link to={`${basePath}/${item.id}?edit=1`} />
+                                }
+                              >
+                                <Pencil aria-hidden="true" />
+                                Szerkesztés
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-destructive hover:text-destructive"
+                                onClick={() => setRecordToDelete(item)}
+                              >
+                                <Trash2 aria-hidden="true" />
+                                Törlés
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </TableCell>
                     </TableRow>
                   ))
                 )}
               </TableBody>
             </Table>
           </div>
+
+          <AlertDialog
+            open={recordToDelete !== null}
+            onOpenChange={(open) => {
+              if (!open && !deleteLoading) setRecordToDelete(null)
+            }}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {ownerOnly
+                    ? "Biztosan lemondja ezt a foglalást?"
+                    : "Biztosan törli ezt a bejegyzést?"}
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {ownerOnly
+                    ? "A lemondás után a foglalás állapota nem állítható vissza."
+                    : "A művelet nem vonható vissza. A kapcsolódó foglalások vagy vélemények miatt a törlés meghiúsulhat."}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={deleteLoading}>
+                  Mégse
+                </AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  disabled={deleteLoading}
+                  onClick={deleteRecord}
+                >
+                  {deleteLoading
+                    ? ownerOnly
+                      ? "Lemondás…"
+                      : "Törlés…"
+                    : ownerOnly
+                      ? "Lemondás"
+                      : "Törlés"}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
 
           <footer className="flex flex-col gap-4 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-muted-foreground" aria-live="polite">
