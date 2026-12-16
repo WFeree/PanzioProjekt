@@ -221,7 +221,13 @@ export default function NewBookingPage() {
                     onValueChange={(value) => setSelectedTypeId(value ?? "")}
                   >
                     <SelectTrigger className="w-full" aria-label="Szobatípus">
-                      <SelectValue placeholder="Válasszon szobatípust" />
+                      <SelectValue placeholder="Válasszon szobatípust">
+                        {(value) =>
+                          roomTypes.find(
+                            (type) => String(type.id) === String(value)
+                          )?.name ?? "Válasszon szobatípust"
+                        }
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {roomTypes.map((type) => (

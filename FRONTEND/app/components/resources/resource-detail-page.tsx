@@ -201,8 +201,7 @@ export function ResourceDetailPage({
         },
       })
       .then((response) => {
-        if (active)
-          setRooms(response.data.items.filter((room) => room.isActive))
+        if (active) setRooms(response.data.items)
       })
       .catch(() => {
         if (active) setError("A szobák betöltése nem sikerült.")
@@ -732,7 +731,13 @@ export function ResourceDetailPage({
                                   ? "Szobatípusok betöltése…"
                                   : "Válasszon szobatípust"
                               }
-                            />
+                            >
+                              {(value) =>
+                                roomTypes.find(
+                                  (type) => String(type.id) === String(value)
+                                )?.name ?? "Válasszon szobatípust"
+                              }
+                            </SelectValue>
                           </SelectTrigger>
                           <SelectContent>
                             {roomTypes.map((type) => (
@@ -771,13 +776,24 @@ export function ResourceDetailPage({
                                   ? "Szobák betöltése…"
                                   : "Válasszon szobát"
                               }
-                            />
+                            >
+                              {(value) => {
+                                const selectedRoom = rooms.find(
+                                  (room) => String(room.id) === String(value)
+                                )
+
+                                if (!selectedRoom) return "Válasszon szobát"
+
+                                return `${selectedRoom.number}. szoba · ${selectedRoom.roomType} · ${selectedRoom.floor}. emelet${selectedRoom.isActive ? "" : " · inaktív"}`
+                              }}
+                            </SelectValue>
                           </SelectTrigger>
                           <SelectContent>
                             {rooms.map((room) => (
                               <SelectItem key={room.id} value={String(room.id)}>
                                 {room.number}. szoba · {room.roomType} ·{" "}
                                 {room.floor}. emelet
+                                {!room.isActive && " · inaktív"}
                               </SelectItem>
                             ))}
                           </SelectContent>

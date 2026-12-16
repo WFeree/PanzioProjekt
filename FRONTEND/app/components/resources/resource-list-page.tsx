@@ -344,7 +344,11 @@ export function ResourceListPage({
                 }}
               >
                 <SelectTrigger id="sort-field" className="w-full">
-                  <SelectValue />
+                  <SelectValue>
+                    {(value) =>
+                      fieldLabels[String(value)] ?? String(value ?? "")
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {definition.columns.map((column) => (
@@ -367,7 +371,15 @@ export function ResourceListPage({
                 }}
               >
                 <SelectTrigger id="sort-direction" className="w-full">
-                  <SelectValue />
+                  <SelectValue>
+                    {(value) =>
+                      value === "asc"
+                        ? "Növekvő"
+                        : value === "desc"
+                          ? "Csökkenő"
+                          : ""
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="asc">Növekvő</SelectItem>
@@ -396,7 +408,11 @@ export function ResourceListPage({
                   }}
                 >
                   <SelectTrigger id="booking-status-filter" className="w-full">
-                    <SelectValue />
+                    <SelectValue>
+                      {(value) =>
+                        value === "all" ? "Minden állapot" : String(value ?? "")
+                      }
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Minden állapot</SelectItem>
