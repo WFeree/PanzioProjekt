@@ -1,8 +1,9 @@
-import { Button } from "../components/ui/button";
+import { Link } from "react-router"
+import { Button } from "~/components/ui/button"
 
 export default function Header() {
   return (
-    <header className="relative flex min-h-screen items-center justify-center overflow-hidden">
+    <main className="relative flex min-h-[calc(100vh-4.5rem)] items-center justify-center overflow-hidden">
       <div
         className="absolute inset-0 bg-cover bg-center"
         style={{
@@ -14,25 +15,30 @@ export default function Header() {
       <div className="absolute inset-0 bg-linear-to-b from-black/60 via-black/40 to-black/70" />
 
       <div className="relative z-10 mx-auto max-w-3xl px-6 text-center text-white">
-        <p className="mb-4 text-sm font-medium uppercase tracking-widest text-white/80 sm:text-base">
+        <p className="mb-4 text-sm font-medium tracking-widest text-white/80 uppercase sm:text-base">
           Családias szálláshely
         </p>
 
-        <h1 className="text-4xl font-bold leading-tight sm:text-5xl md:text-6xl lg:text-7xl">
+        <h1 className="text-4xl leading-tight font-bold sm:text-5xl md:text-6xl lg:text-7xl">
           Pihenj nálunk, érezd magad otthon
         </h1>
 
         <p className="mx-auto mt-6 max-w-xl text-base text-white/90 sm:text-lg md:text-xl">
-          Kényelmes szobák, nyugodt környezet és barátságos vendéglátás.
-          Foglald le a szobádat néhány kattintással!
+          Kényelmes szobák, nyugodt környezet és barátságos vendéglátás. Foglald
+          le a szobádat néhány kattintással!
         </p>
 
         <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
-          <Button size="lg" variant={"secondary"} className="w-full px-8 text-base sm:w-auto">
-            <a href="/register">Foglalj most</a>
+          <Button
+            size="lg"
+            variant="secondary"
+            className="w-full px-8 text-base sm:w-auto"
+            render={<Link to="/register" />}
+          >
+            Foglalj most
           </Button>
         </div>
       </div>
-    </header>
-  );
+    </main>
+  )
 }

@@ -1,26 +1,45 @@
+import { useEffect, useState, type ReactNode } from "react"
 import {
+  isRouteErrorResponse,
+  Link,
   Links,
   Meta,
   Outlet,
-  Link,
   Scripts,
   ScrollRestoration,
-  isRouteErrorResponse,
 } from "react-router"
-
 import type { Route } from "./+types/root"
+import { Button } from "~/components/ui/button"
 import "./app.css"
 
-export function Layout({ children }: { children: React.ReactNode }) {
+type NavigationMode = "anonymous" | "guest" | "admin"
+
+const guestLinks = [
+  { href: "/ujfoglalas", label: "Új foglalás" },
+  { href: "/foglalasaim", label: "Foglalásaim" },
+  { href: "/logout", label: "Kilépés" },
+]
+
+const adminLinks = [
+  { href: "/foglalasok", label: "Foglalások" },
+  { href: "/velemenyek", label: "Vélemények" },
+  { href: "/vendegek", label: "Vendégek" },
+  { href: "/szobatipusok", label: "Szobatípusok" },
+  { href: "/szobak", label: "Szobák" },
+  { href: "/kimutatasok", label: "Kimutatások" },
+  { href: "/logout", label: "Kilépés" },
+]
+
+export function Layout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="hu">
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <Meta />
         <Links />
       </head>
-      <body className="">
+      <body>
         {children}
         <ScrollRestoration />
         <Scripts />
@@ -30,45 +49,125 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  return <><header className="site-nav"><Link className="brand" to="/">Panzió</Link><nav><AuthLinks /></nav></header><Outlet /></>
+  return (
+    <>
+      <header className="sticky top-0 z-40 border-b bg-background/95 shadow-sm backdrop-blur supports-backdrop-filter:bg-background/80">
+        <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+          <Link
+            to="/"
+            className="w-fit text-xl font-semibold tracking-tight text-primary"
+          >
+            Panzió
+          </Link>
+          <AuthLinks />
+        </div>
+      </header>
+      <Outlet />
+    </>
+  )
 }
 
 function AuthLinks() {
-  const token = typeof window !== "undefined" && (localStorage.getItem("token") || sessionStorage.getItem("token"))
-  const guestRaw = typeof window !== "undefined" && (localStorage.getItem("guest") || sessionStorage.getItem("guest"))
-  let guest: { role?: string; isAdmin?: boolean } = {}
-  try { if (guestRaw) guest = JSON.parse(guestRaw) } catch { /* ignore invalid session data */ }
-  try { const token = typeof window !== "undefined" ? (localStorage.getItem("token") || sessionStorage.getItem("token") || "") : ""; const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); guest.role = payload.role ?? payload["http://schemas.microsoft.com/ws/2008/06/identity/claims/role"] } catch { /* role may not be included in the token */ }
-  if (!token) return <><Link to="/login">Bejelentkezés</Link><Link to="/register">Regisztráció</Link></>
-  if (guest.isAdmin || guest.role?.toLowerCase() === "admin") return <><Link to="/foglalasok">Foglalások</Link><Link to="/velemenyek">Vélemények</Link><Link to="/vendegek">Vendégek</Link><Link to="/szobatipusok">Szobatípusok</Link><Link to="/szobak">Szobák</Link><Link to="/kimutatasok">Kimutatások</Link><Link to="/logout">Kilépés</Link></>
-  return <><Link to="/ujfoglalas">Új foglalás</Link><Link to="/foglalasaim">Foglalásaim</Link><Link to="/logout">Kilépés</Link></>
+  const [mode, setMode] = useState<NavigationMode>("anonymous")
+
+  useEffect(() => {
+    const token =
+      localStorage.getItem("token") || sessionStorage.getItem("token")
+    const guestRaw =
+      localStorage.getItem("guest") || sessionStorage.getItem("guest")
+
+    if (!token) {
+      setMode("anonymous")
+      return
+    }
+
+    let isAdmin = false
+    try {
+      if (guestRaw) {
+        const guest = JSON.parse(guestRaw) as {
+          role?: string
+          isAdmin?: boolean
+        }
+        isAdmin =
+          guest.isAdmin === true || guest.role?.toLowerCase() === "admin"
+      }
+    } catch {
+      // The token may still contain the role if stored guest data is invalid.
+    }
+
+    try {
+      const payload = JSON.parse(
+        atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))
+      ) as {
+        role?: string
+        [claim: string]: unknown
+      }
+      const role =
+        payload.role ??
+        payload["http://schemas.microsoft.com/ws/2008/06/identity/claims/role"]
+      isAdmin ||= String(role ?? "").toLowerCase() === "admin"
+    } catch {
+      // Role claims are optional for older tokens.
+    }
+
+    setMode(isAdmin ? "admin" : "guest")
+  }, [])
+
+  const links =
+    mode === "admin"
+      ? adminLinks
+      : mode === "guest"
+        ? guestLinks
+        : [
+            { href: "/login", label: "Bejelentkezés" },
+            { href: "/register", label: "Regisztráció" },
+          ]
+
+  return (
+    <nav aria-label="Fő navigáció" className="flex flex-wrap gap-1">
+      {links.map(({ href, label }) => (
+        <Button
+          key={href}
+          variant={href === "/logout" ? "ghost" : "secondary"}
+          size="sm"
+          render={<Link to={href} />}
+        >
+          {label}
+        </Button>
+      ))}
+    </nav>
+  )
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  let message = "Oops!"
-  let details = "An unexpected error occurred."
+  let title = "Hiba történt"
+  let details = "Váratlan hiba történt. Próbálja újra később."
   let stack: string | undefined
 
   if (isRouteErrorResponse(error)) {
-    message = error.status === 404 ? "404" : "Error"
+    title =
+      error.status === 404 ? "Az oldal nem található" : `Hiba (${error.status})`
     details =
       error.status === 404
-        ? "The requested page could not be found."
+        ? "A keresett oldal nem érhető el."
         : error.statusText || details
-  } else if (import.meta.env.DEV && error && error instanceof Error) {
+  } else if (import.meta.env.DEV && error instanceof Error) {
     details = error.message
     stack = error.stack
   }
 
   return (
-    <main className="container mx-auto p-4 pt-16">
-      <h1>{message}</h1>
-      <p>{details}</p>
+    <main className="mx-auto grid min-h-[50vh] w-full max-w-3xl content-center gap-4 px-4 py-12">
+      <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+      <p className="text-muted-foreground">{details}</p>
       {stack && (
-        <pre className="w-full overflow-x-auto p-4">
+        <pre className="overflow-x-auto rounded-lg bg-muted p-4 text-sm">
           <code>{stack}</code>
         </pre>
       )}
+      <Button className="w-fit" render={<Link to="/" />}>
+        Vissza a főoldalra
+      </Button>
     </main>
   )
 }
