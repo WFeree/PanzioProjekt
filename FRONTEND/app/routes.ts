@@ -5,7 +5,6 @@ export default [
   route("login", "routes/login.tsx"),
   route("register", "routes/register.tsx"),
   route("createadmin", "routes/createadmin.tsx"),
-  route("admin", "routes/admin.tsx"),
   route("ujfoglalas", "routes/new-booking.tsx"),
   route("foglalasaim", "routes/my-bookings.tsx"),
   route("foglalasaim/:id", "routes/my-booking-detail.tsx"),

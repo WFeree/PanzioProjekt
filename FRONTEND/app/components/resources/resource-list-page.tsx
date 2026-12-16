@@ -306,8 +306,7 @@ export function ResourceListPage({
               : `Összes ${definition.title.toLocaleLowerCase("hu-HU")}`}
           </CardTitle>
           <CardDescription>
-            Kereshet, rendezhet, és a sor megnyitásával megtekintheti a
-            részleteket.
+            Kereshet, rendezhet, és a sor megnyitásával megtekintheti a részleteket.
           </CardDescription>
         </CardHeader>
 
@@ -472,7 +471,7 @@ export function ResourceListPage({
           )}
 
           <div className="rounded-lg border">
-            <Table>
+            <Table className="p-2">
               <TableHeader className="bg-muted/50">
                 <TableRow>
                   {definition.columns.map((column) => (
