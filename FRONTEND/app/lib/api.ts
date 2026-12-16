@@ -1,4 +1,5 @@
 import axios from "axios";
+import { notifyAuthChange } from "~/lib/auth";
 
 export const api = axios.create({
   baseURL: "https://localhost:7033",
@@ -19,7 +20,10 @@ api.interceptors.response.use(
     const isLoginCall = error.config?.url?.includes("/api/auth/login");
     if (axios.isAxiosError(error) && error.response?.status === 401 && !isLoginCall) {
       localStorage.removeItem("token");
+      localStorage.removeItem("guest");
       sessionStorage.removeItem("token");
+      sessionStorage.removeItem("guest");
+      notifyAuthChange();
       window.location.href = "/login";
     }
     return Promise.reject(error);

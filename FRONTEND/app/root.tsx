@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useSyncExternalStore, type ReactNode } from "react"
 import {
   isRouteErrorResponse,
   Link,
@@ -9,10 +9,9 @@ import {
   ScrollRestoration,
 } from "react-router"
 import type { Route } from "./+types/root"
+import { getNavigationMode, subscribeToAuthChanges } from "~/lib/auth"
 import { Button } from "~/components/ui/button"
 import "./app.css"
-
-type NavigationMode = "anonymous" | "guest" | "admin"
 
 const guestLinks = [
   { href: "/ujfoglalas", label: "Új foglalás" },
@@ -68,50 +67,11 @@ export default function App() {
 }
 
 function AuthLinks() {
-  const [mode, setMode] = useState<NavigationMode>("anonymous")
-
-  useEffect(() => {
-    const token =
-      localStorage.getItem("token") || sessionStorage.getItem("token")
-    const guestRaw =
-      localStorage.getItem("guest") || sessionStorage.getItem("guest")
-
-    if (!token) {
-      setMode("anonymous")
-      return
-    }
-
-    let isAdmin = false
-    try {
-      if (guestRaw) {
-        const guest = JSON.parse(guestRaw) as {
-          role?: string
-          isAdmin?: boolean
-        }
-        isAdmin =
-          guest.isAdmin === true || guest.role?.toLowerCase() === "admin"
-      }
-    } catch {
-      // The token may still contain the role if stored guest data is invalid.
-    }
-
-    try {
-      const payload = JSON.parse(
-        atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))
-      ) as {
-        role?: string
-        [claim: string]: unknown
-      }
-      const role =
-        payload.role ??
-        payload["http://schemas.microsoft.com/ws/2008/06/identity/claims/role"]
-      isAdmin ||= String(role ?? "").toLowerCase() === "admin"
-    } catch {
-      // Role claims are optional for older tokens.
-    }
-
-    setMode(isAdmin ? "admin" : "guest")
-  }, [])
+  const mode = useSyncExternalStore(
+    subscribeToAuthChanges,
+    getNavigationMode,
+    () => "anonymous"
+  )
 
   const links =
     mode === "admin"

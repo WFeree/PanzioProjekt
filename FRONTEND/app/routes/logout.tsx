@@ -1,5 +1,6 @@
 import { useEffect } from "react"
 import { useNavigate } from "react-router"
+import { notifyAuthChange } from "~/lib/auth"
 
 export default function LogoutPage() {
   const navigate = useNavigate()
@@ -9,6 +10,7 @@ export default function LogoutPage() {
     localStorage.removeItem("guest")
     sessionStorage.removeItem("token")
     sessionStorage.removeItem("guest")
+    notifyAuthChange()
     navigate("/login")
   }, [navigate])
 

@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Link, useLocation, useNavigate } from "react-router"
 import axios from "axios"
 import { api } from "~/lib/api"
+import { notifyAuthChange } from "~/lib/auth"
 import type { LoginResponse } from "../lib/types"
 import InputPwd from "~/components/InputPwd"
 import { Button } from "../components/ui/button"
@@ -41,6 +42,7 @@ const Login = () => {
       sessionStorage.removeItem("guest")
       storage.setItem("token", data.token)
       storage.setItem("guest", JSON.stringify(data.guest))
+      notifyAuthChange()
 
       navigate("/")
     } catch (err) {
