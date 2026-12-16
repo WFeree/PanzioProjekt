@@ -1,9 +1,16 @@
+import { useEffect, useState } from "react"
 import { Link } from "react-router"
 import { Button } from "~/components/ui/button"
 
 export default function Header() {
+  const [userLoggedIn, setUserLoggedIn] = useState<boolean>(false)
+  useEffect(()=>{
+    if(localStorage.getItem("guest") || sessionStorage.getItem("guest") !== null){
+      setUserLoggedIn(true)
+    }
+  },[])
   return (
-    <main className="relative flex min-h-[calc(100vh-4.5rem)] items-center justify-center overflow-hidden">
+    <main className="relative flex min-h-[calc(100vh-3.55rem)] items-center justify-center overflow-hidden">
       <div
         className="absolute inset-0 bg-cover bg-center"
         style={{
@@ -29,14 +36,26 @@ export default function Header() {
         </p>
 
         <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
-          <Button
+          {userLoggedIn && (
+            <Button
+            size="lg"
+            variant="secondary"
+            className="w-full px-8 text-base sm:w-auto"
+            render={<Link to="/ujfoglalas" />}
+            >
+              Foglalj most
+            </Button>
+          )}
+          {!userLoggedIn && (
+            <Button
             size="lg"
             variant="secondary"
             className="w-full px-8 text-base sm:w-auto"
             render={<Link to="/register" />}
-          >
-            Foglalj most
-          </Button>
+            >
+              Foglalj most
+            </Button>
+          )}
         </div>
       </div>
     </main>
