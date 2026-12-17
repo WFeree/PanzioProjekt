@@ -18,5 +18,8 @@ Az admin felhasználó  belépési adatai:
 - Az önértékelés a BACKEND mappában található a tanulók neveivel a fájlok neveként (.md fájlok)
 - a .http fájl a BACKEND mappában található
 
-## 4. Végpontok
+## 4. Üzleti elvek, amik eltérnek a feladattól
+- A vendég objektumok törölhetők, de nem kaszkádolódnak a booking objektumok, hogy lehessen visszamenőleges elszámolásokat írni.
+
+## 5. Végpontok
 // FERI IDE JÖSSZ TE
