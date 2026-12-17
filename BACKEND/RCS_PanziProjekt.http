@@ -1,0 +1,228 @@
+@baseUrl = https://localhost:7033
+@guestId = 1
+@roomTypeId = 1
+@roomId = 1
+@bookingId = 1
+@reviewId = 1
+
+### Vendégregisztráció
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+  "name": "Minta Vendég",
+  "email": "vendege@example.com",
+  "phone": "+36 30 123 4567",
+  "password": "MintaJelszo123"
+}
+
+### Első admin létrehozása (csak akkor működik, ha még nincs admin)
+POST {{baseUrl}}/api/auth/admin
+Content-Type: application/json
+
+{
+  "name": "Panzió Admin",
+  "email": "admin@example.com",
+  "phone": "+36 30 123 4567",
+  "password": "AdminJelszo123"
+}
+
+### Bejelentkezés — admin fiókkal a foglalás- és statisztika-végpontokhoz
+# @name login
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@example.com",
+  "password": "AdminJelszo123"
+}
+
+### Szobatípusok listázása (lapozható, kereshető és rendezhető)
+GET {{baseUrl}}/api/room-types?page=1&pageSize=10&sortBy=name&sortDirection=asc&search=
+Accept: application/json
+
+### Szobatípus lekérése
+GET {{baseUrl}}/api/room-types/{{roomTypeId}}
+Accept: application/json
+
+### Szobatípus létrehozása
+POST {{baseUrl}}/api/room-types
+Content-Type: application/json
+
+{
+  "name": "Kétágyas szoba",
+  "capacity": 2,
+  "pricePerNight": 25000,
+  "description": "Erkélyes szoba két vendég részére."
+}
+
+### Szobatípus módosítása
+PUT {{baseUrl}}/api/room-types/{{roomTypeId}}
+Content-Type: application/json
+
+{
+  "id": {{roomTypeId}},
+  "name": "Kétágyas szoba",
+  "capacity": 2,
+  "pricePerNight": 27000,
+  "description": "Erkélyes szoba két vendég részére."
+}
+
+### Szobatípus törlése
+DELETE {{baseUrl}}/api/room-types/{{roomTypeId}}
+
+### Szobák listázása (lapozható, kereshető és rendezhető)
+GET {{baseUrl}}/api/rooms?page=1&pageSize=10&sortBy=number&sortDirection=asc&search=
+Accept: application/json
+
+### Szoba lekérése
+GET {{baseUrl}}/api/rooms/{{roomId}}
+Accept: application/json
+
+### Szoba létrehozása
+POST {{baseUrl}}/api/rooms
+Content-Type: application/json
+
+{
+  "number": 101,
+  "floor": 1,
+  "roomTypeId": {{roomTypeId}},
+  "isActive": true
+}
+
+### Szoba módosítása
+PUT {{baseUrl}}/api/rooms/{{roomId}}
+Content-Type: application/json
+
+{
+  "id": {{roomId}},
+  "number": 101,
+  "floor": 1,
+  "roomTypeId": {{roomTypeId}},
+  "isActive": true
+}
+
+### Szoba törlése
+DELETE {{baseUrl}}/api/rooms/{{roomId}}
+
+### Vendégek listázása (lapozható, kereshető és rendezhető)
+GET {{baseUrl}}/api/guests?page=1&pageSize=10&sortBy=name&sortDirection=asc&search=
+Accept: application/json
+
+### Vendég lekérése
+GET {{baseUrl}}/api/guests/{{guestId}}
+Accept: application/json
+
+### Vendég létrehozása
+POST {{baseUrl}}/api/guests
+Content-Type: application/json
+
+{
+  "name": "Minta Vendég",
+  "email": "masik.vendege@example.com",
+  "phone": "+36 30 123 4567",
+  "password": "MintaJelszo123"
+}
+
+### Vendég módosítása
+PUT {{baseUrl}}/api/guests/{{guestId}}
+Content-Type: application/json
+
+{
+  "id": {{guestId}},
+  "name": "Minta Vendég",
+  "email": "vendege@example.com",
+  "phone": "+36 30 123 4567"
+}
+
+### Vendég törlése
+DELETE {{baseUrl}}/api/guests/{{guestId}}
+
+### Foglalások listázása (admin; szűrés: guestId, status, fromDate, toDate)
+GET {{baseUrl}}/api/bookings?page=1&pageSize=10&sortBy=checkIn&sortDirection=asc&search=&status=Kijelentkezett&fromDate=2026-01-01&toDate=2026-12-31
+Authorization: Bearer {{login.response.body.$.token}}
+Accept: application/json
+
+### Foglalás lekérése
+GET {{baseUrl}}/api/bookings/{{bookingId}}
+Authorization: Bearer {{login.response.body.$.token}}
+Accept: application/json
+
+### Foglalás létrehozása
+POST {{baseUrl}}/api/bookings
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "guestId": {{guestId}},
+  "roomId": {{roomId}},
+  "checkIn": "2027-01-10",
+  "checkOut": "2027-01-12",
+  "numberOfGuests": 2,
+  "status": "Függő"
+}
+
+### Foglalás módosítása
+PUT {{baseUrl}}/api/bookings/{{bookingId}}
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "id": {{bookingId}},
+  "guestId": {{guestId}},
+  "roomId": {{roomId}},
+  "checkIn": "2027-01-10",
+  "checkOut": "2027-01-12",
+  "numberOfGuests": 2,
+  "status": "Függő"
+}
+
+### Foglalás állapotának módosítása
+PATCH {{baseUrl}}/api/bookings/{{bookingId}}/status
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "status": "Megerősített"
+}
+
+### Foglalás törlése
+DELETE {{baseUrl}}/api/bookings/{{bookingId}}
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Vélemények listázása (a guestName és roomAndFloor mezők is rendezhetők)
+GET {{baseUrl}}/api/reviews?page=1&pageSize=10&sortBy=guestName&sortDirection=asc&search=
+Accept: application/json
+
+### Vélemény lekérése
+GET {{baseUrl}}/api/reviews/{{reviewId}}
+Accept: application/json
+
+### Vélemény létrehozása (csak kijelentkezett foglaláshoz)
+POST {{baseUrl}}/api/reviews
+Content-Type: application/json
+
+{
+  "bookingId": {{bookingId}},
+  "rating": 5,
+  "comment": "Kényelmes szoba és figyelmes kiszolgálás."
+}
+
+### Vélemény módosítása
+PUT {{baseUrl}}/api/reviews/{{reviewId}}
+Content-Type: application/json
+
+{
+  "id": {{reviewId}},
+  "bookingId": {{bookingId}},
+  "rating": 4,
+  "comment": "Kényelmes szoba és figyelmes kiszolgálás."
+}
+
+### Vélemény törlése
+DELETE {{baseUrl}}/api/reviews/{{reviewId}}
+
+### Statisztikai irányítópult (admin)
+GET {{baseUrl}}/api/statistics/dashboard?from=2026-01-01&to=2026-12-17
+Authorization: Bearer {{login.response.body.$.token}}
+Accept: application/json

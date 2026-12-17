@@ -128,6 +128,8 @@ export interface BookingEdit {
 export interface ReviewDisplay {
   id: number;
   bookingId: number;
+  guestName: string;
+  roomAndFloor: string;
   rating: number;
   comment?: string | null;
   createdAt: string;
