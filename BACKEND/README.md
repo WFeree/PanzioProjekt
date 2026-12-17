@@ -13,5 +13,10 @@ Az admin felhasználó  belépési adatai:
 - email: admin@admin.com
 - jelszó: Admin222
 
-## 3. Végpontok
+## 3. Egyéb beadandó fájlok
+- Az adatbázis séma a BACKEND mappában található egy képfájlként
+- Az önértékelés a BACKEND mappában található a tanulók neveivel a fájlok neveként (.md fájlok)
+- a .http fájl a BACKEND mappában található
+
+## 4. Végpontok
 // FERI IDE JÖSSZ TE
